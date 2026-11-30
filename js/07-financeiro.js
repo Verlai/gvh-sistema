@@ -540,7 +540,8 @@ function htmlBoleto(r) {
   if (s !== 'ativo' && s !== 'pago') return '';
   const pdf = urlSegura(r.boleto_pdf_url);
   return `<div class="small">${s === 'pago' ? 'Boleto pago' : 'Boleto vence ' + esc(data(r.boleto_vencimento))}
-    ${pdf ? ` · <a href="${esc(pdf)}" target="_blank" rel="noopener">Ver PDF</a>` : (s === 'ativo' ? ' · <span class="muted">PDF chegando…</span>' : '')}
+    <button class="btn link peq" onclick="baixarBoleto('${r.id}')" title="Baixa o PDF do boleto direto do Inter">Baixar PDF</button>
+    ${pdf ? ` · <a href="${esc(pdf)}" target="_blank" rel="noopener">Ver no Drive</a>` : ''}
     ${s === 'ativo' && r.boleto_linha ? `<button class="btn link peq" onclick="copiarBoleto('${r.id}', 'linha')">Copiar linha</button>` : ''}
     ${s === 'ativo' && r.boleto_pix ? `<button class="btn link peq" onclick="copiarBoleto('${r.id}', 'pix')">Copiar Pix</button>` : ''}</div>`;
 }
@@ -548,6 +549,18 @@ function botoesBoleto(r) {
   if (r.boleto_situacao === 'ativo' || r.boleto_situacao === 'emitindo')
     return `<button class="btn link peq" onclick="cancelarBoleto('${r.id}')" title="Cancela o boleto no Inter; o cliente não consegue mais pagar">Cancelar boleto</button>`;
   return `<button class="btn peq" onclick="emitirBoleto('${r.id}')">Emitir boleto</button>`;
+}
+// busca o PDF no Inter na hora (não depende da cópia no Drive) e salva no computador: "Pedido 8 boleto 1 de 3.pdf"
+async function baixarBoleto(id) {
+  let res;
+  try { res = await aguarde('Buscando o PDF do boleto no Inter…', () => api('inter_boleto_pdf', { id })); } catch { return; }
+  if (!res.pdf) return toast('O Inter não entregou o PDF. Tente de novo em instantes.', true);
+  const bin = atob(res.pdf); const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  const a = document.createElement('a'); a.href = url; a.download = res.nome || 'Boleto.pdf';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 async function copiarBoleto(id, qual) {
   const r = S.parcelas[id] || {};
@@ -571,17 +584,18 @@ function emitirBoleto(id) {
     try { res = await aguarde('Emitindo o boleto no Inter… (leva alguns segundos)', () => api('inter_boleto_emitir', { id, vencimento })); }
     catch { recarregar(); return; }
     m.fechar(); recarregar();
-    mostrarBoletoEmitido(res);
+    mostrarBoletoEmitido(res, id);
   };
 }
-function mostrarBoletoEmitido(res) {
+function mostrarBoletoEmitido(res, id) {
   if (!res.linha) return toast('Boleto emitido. A linha digitável e o PDF aparecem no pagamento em alguns minutos.');
   const m = abrirModal({ titulo: 'Boleto emitido', corpo: `
-    <p class="small" style="margin:0 0 10px">Mande ao cliente o PDF (fica na pasta Financeiro do pedido${res.pdf ? '' : '; chega em alguns minutos'}) ou a linha digitável. Quando ele pagar, a baixa é feita pelo extrato do Inter.</p>
+    <p class="small" style="margin:0 0 10px">Mande ao cliente o PDF (botão "Baixar PDF") ou a linha digitável. Quando ele pagar, a baixa é feita pelo extrato do Inter.</p>
     <label class="campo">Linha digitável<input type="text" readonly value="${esc(res.linha)}" data-lin style="width:100%"></label>
     ${res.pix ? `<label class="campo" style="margin-top:8px">Pix copia e cola<input type="text" readonly value="${esc(res.pix)}" data-pix style="width:100%"></label>` : ''}`,
-    rodape: `<button class="btn" data-v>Fechar</button>${res.pix ? '<button class="btn" data-cp>Copiar Pix</button>' : ''}<button class="btn prim" data-cl>Copiar linha</button>` });
+    rodape: `<button class="btn" data-v>Fechar</button><button class="btn" data-pdf>Baixar PDF</button>${res.pix ? '<button class="btn" data-cp>Copiar Pix</button>' : ''}<button class="btn prim" data-cl>Copiar linha</button>` });
   m.el.querySelector('[data-v]').onclick = m.fechar;
+  m.el.querySelector('[data-pdf]').onclick = () => baixarBoleto(id);
   m.el.querySelectorAll('input[readonly]').forEach(i => i.onfocus = e => e.target.select());
   m.el.querySelector('[data-cl]').onclick = async () => { if (await copiarTexto(res.linha)) toast('Linha digitável copiada.'); };
   const cp = m.el.querySelector('[data-cp]'); if (cp) cp.onclick = async () => { if (await copiarTexto(res.pix)) toast('Pix copia e cola copiado.'); };
