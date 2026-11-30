@@ -535,6 +535,7 @@ function htmlBoleto(r) {
   if (!r.boleto_id) return '';
   const s = r.boleto_situacao;
   if (s === 'emitindo') return `<div>${badge('Boleto sendo emitido…', 'b-ambar')}</div>`;
+  if (s === 'na_fila') return `<div>${badge('Boleto na fila do Inter', 'b-ambar')} <span class="small muted">sai em alguns minutos</span></div>`;
   if (s === 'falhou' && r.situacao === 'aberto') return `<div class="small" style="color:var(--vermelho)">Boleto não emitido: ${esc(r.boleto_erro || 'o Inter recusou')}</div>`;
   if (s === 'cancelado' && r.situacao === 'aberto') return `<div class="small muted">Boleto cancelado${r.boleto_cancelado_no_inter_em ? '' : ' · cancelando no Inter…'}</div>`;
   if (s !== 'ativo' && s !== 'pago') return '';
@@ -554,7 +555,7 @@ function htmlBoleto(r) {
 function botoesBoleto(r) {
   if (r.boleto_situacao === 'ativo' || r.boleto_situacao === 'emitindo')
     return `<button class="btn link peq" onclick="cancelarBoleto('${r.id}')" title="Cancela o boleto no Inter; o cliente não consegue mais pagar">Cancelar boleto</button>`;
-  if (r.boleto_situacao === 'pago') return '';   // pago no Inter sem baixa: não emite outro (o financeiro resolve)
+  if (r.boleto_situacao === 'pago' || r.boleto_situacao === 'na_fila') return '';   // pago sem baixa: o financeiro resolve; na fila: já vai sair
   return `<button class="btn peq" onclick="emitirBoleto('${r.id}')">Emitir boleto</button>`;
 }
 // busca o PDF no Inter na hora (não depende da cópia no Drive) e salva no computador: "Pedido 8 boleto 1 de 3.pdf"
@@ -684,4 +685,31 @@ function blocoCobrancaCliente(box, c) {
     };
   };
   desenhar();
+}
+
+/* ---------- FECHAR A SEMANA (Fase 4C, Parte 2) ----------
+   Prévia dos boletos do pedido da semana (quem vê o financeiro) e "Fechar a semana" (só o financeiro).
+   Fechar cria as parcelas e põe os boletos na fila do Inter (o n8n emite um a cada 2 min). Sozinho: toda segunda 8h. */
+async function previaSemana(pedidoId) {
+  let r; try { r = await api('buscar_cobranca_semana', { pedido_id: pedidoId }); } catch { return; }
+  const bols = r.boletos || [], peds = r.pedidos || [], falta = r.falta || [], varios = peds.length > 1;
+  const faixa = r.faixa || {}, n = bols.length;
+  const linhas = bols.map(b => `<tr><td>${n > 1 ? esc(b.n + '/' + n) : 'Único'}</td><td>${data(b.vencimento)} <span class="small muted">(${esc(b.dias)} dias)</span></td>
+      <td class="dir num"><b>${brl(b.valor)}</b>${varios ? `<div class="small muted">${b.partes.map(x => `#${esc(x.numero)} ${brl(x.valor)}`).join(' · ')}</div>` : ''}</td></tr>`).join('');
+  const m = abrirModal({ titulo: `Boletos da semana de ${data(r.semana_inicio)} a ${data(r.semana_fim)}`, largo: true, corpo: `
+    <p class="small" style="margin:0 0 10px">${esc(r.cliente)} · ${varios ? `pedidos ${peds.map(x => '#' + esc(x.numero)).join(', ')}` : `pedido #${esc((peds[0] || {}).numero || '')}`}
+      · total <b>${brl(r.soma)}</b> → <b>${n}x</b> ${faixa.ate != null ? `(faixa até ${brl(faixa.ate)})` : '(última faixa)'}. Os dias contam a partir da sexta, ${data(r.sexta)}.</p>
+    ${n ? `<div class="tabela-wrap"><table><thead><tr><th>Boleto</th><th>Vencimento</th><th class="dir">Valor</th></tr></thead><tbody>${linhas}</tbody></table></div>` : '<p class="small muted">Nenhum pedido da semana com valor para cobrar.</p>'}
+    ${falta.length ? `<div class="alerta erro" style="margin-top:10px">Para emitir, complete o cadastro do cliente. Falta: ${esc(falta.join(', '))}.</div>` : ''}
+    <div class="small muted" style="margin-top:10px">${r.emails ? `E-mail da cobrança: ${esc(r.emails)} (o envio entra numa próxima etapa).` : 'Sem e-mail de cobrança no cadastro.'}
+      Sem ninguém clicar, a semana fecha sozinha na segunda às 8h.</div>`,
+    rodape: `<button class="btn" data-v>Fechar janela</button>${r.pode_fechar ? `<button class="btn escuro" data-f ${!n || falta.length ? 'disabled' : ''}>Fechar a semana e emitir</button>` : ''}` });
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  const bt = m.el.querySelector('[data-f]');
+  if (bt) bt.onclick = async () => {
+    if (!await confirmar(`Fechar a semana agora? Serão criados ${n} boleto${n > 1 ? 's' : ''} de verdade no Inter (total ${brl(r.soma)}). Depois disso, ${varios ? 'esses pedidos não aceitam' : 'o pedido não aceita'} item novo nem mudança de valor.`, 'Fechar e emitir', true)) return;
+    bt.disabled = true;
+    try { await api('cobranca_fechar_semana', { pedido_id: pedidoId }); } catch { bt.disabled = false; return; }
+    m.fechar(); toast('Semana fechada. Os boletos saem no Inter em alguns minutos (um a cada 2 minutos).'); recarregar();
+  };
 }
