@@ -618,3 +618,70 @@ async function pagarComissao(id, desfazer = false) {
   await api('pagar_comissao', { id, desfazer }); toast(desfazer ? 'Registro desfeito.' : 'Repasse registrado.'); recarregar();
 }
 
+
+/* ---------- COBRANÇA DO CLIENTE (Fase 4C, D168) ----------
+   No cadastro do cliente: "por pedido" (normal) ou "pedido da semana" (os boletos saem sozinhos na segunda 8h, pela faixa de valor),
+   e-mails da cobrança e instruções livres. Só o financeiro altera (o banco confere); os outros só veem. */
+const COB_FAIXAS_PADRAO = [{ ate: 999.99, dias: [15] }, { ate: 1999.99, dias: [15, 30] }, { ate: 2999.99, dias: [15, 30, 60] }, { ate: null, dias: [15, 30, 60, 90] }];
+function textoFaixas(fx) {
+  let ant = 0;
+  return (fx && fx.length ? fx : COB_FAIXAS_PADRAO).map(f => {
+    const txt = f.ate == null ? `acima de ${brl(ant)}` : `até ${brl(f.ate)}`; ant = f.ate;
+    return `${txt}: ${f.dias.length}x (${f.dias.join('/')} dias)`;
+  });
+}
+function blocoCobrancaCliente(box, c) {
+  if (!box) return;
+  const edita = pode('edita_financeiro');
+  const st = { tipo: c.cobranca_tipo || 'normal', emails: c.cobranca_emails || '', instr: c.cobranca_instrucoes || '',
+               faixas: (c.cobranca_faixas && c.cobranca_faixas.length ? c.cobranca_faixas : COB_FAIXAS_PADRAO).map(f => ({ ate: f.ate == null ? '' : String(f.ate), dias: f.dias.join('/') })) };
+  if (!edita && st.tipo === 'normal' && !st.emails && !st.instr) return;
+  const resumo = () => st.tipo === 'semanal' ? `<b>Cobrança:</b> pedido da semana ${badge('boletos na segunda 8h', 'b-azul')}` : '<b>Cobrança:</b> <span class="muted">por pedido</span>';
+  const leitura = () => `<div class="small">${st.tipo === 'semanal'
+      ? `<div>Os pedidos da semana (segunda a domingo) são fechados na segunda às 8h: o sistema emite os boletos pela faixa de valor, contando os dias a partir da sexta.</div><ul style="margin:6px 0">${textoFaixas(c.cobranca_faixas).map(t => `<li>${esc(t)}</li>`).join('')}</ul>`
+      : '<div>Cada pedido tem a própria forma de pagamento.</div>'}
+    ${st.emails ? `<div style="margin-top:4px"><span class="muted">E-mails da cobrança:</span> ${esc(st.emails)}</div>` : ''}
+    ${st.instr ? `<div style="margin-top:4px"><span class="muted">Instruções:</span> ${esc(st.instr)}</div>` : ''}</div>`;
+  const linhaFaixa = (f, k, ultima) => `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">
+      <span class="small" style="min-width:60px">${ultima ? (k ? 'Acima disso' : 'Qualquer valor') : 'Até R$'}</span>
+      ${ultima ? '' : `<input type="number" step="0.01" min="0.01" value="${esc(f.ate)}" data-fx="${k}" data-fc="ate" style="max-width:120px;text-align:right">`}
+      <span class="small muted">vencimentos (dias depois da sexta)</span>
+      <input type="text" value="${esc(f.dias)}" data-fx="${k}" data-fc="dias" placeholder="15/30" style="max-width:140px">
+      ${ultima ? '' : `<button type="button" class="btn link peq" data-fx-rm="${k}">Remover</button>`}</div>`;
+  const edicao = () => `
+    <label class="campo" style="max-width:360px">Como cobrar<select data-cob-tipo>
+      <option value="normal" ${st.tipo === 'normal' ? 'selected' : ''}>Por pedido (normal)</option>
+      <option value="semanal" ${st.tipo === 'semanal' ? 'selected' : ''}>Pedido da semana (boletos na segunda 8h)</option></select></label>
+    ${st.tipo === 'semanal' ? `<div class="small muted" style="margin-top:8px">Os pedidos de segunda a domingo são fechados na segunda às 8h. A faixa é escolhida pela soma dos pedidos da semana; os dias contam a partir da sexta (último dia útil da semana).</div>
+      <div data-cob-faixas>${st.faixas.map((f, k) => linhaFaixa(f, k, k === st.faixas.length - 1)).join('')}</div>
+      <button type="button" class="btn link peq" data-fx-add style="margin-top:6px">Adicionar faixa</button>` : ''}
+    <label class="campo" style="margin-top:10px">E-mails da cobrança <span class="muted small">(separados por vírgula)</span><input type="text" data-cob-emails value="${esc(st.emails)}" placeholder="financeiro@cliente.com.br"></label>
+    <label class="campo" style="margin-top:8px">Instruções de cobrança <span class="muted small">(uso interno)</span><textarea data-cob-instr maxlength="1000">${esc(st.instr)}</textarea></label>
+    <div style="margin-top:10px"><button type="button" class="btn prim peq" data-cob-salvar>Salvar cobrança</button></div>`;
+  const desenhar = () => {
+    box.innerHTML = blocoExp('cli-cob-' + c.id, resumo(), `<div data-cob-corpo>${edita ? edicao() : leitura()}</div>`, st.tipo === 'semanal');
+    if (edita) ligar();
+  };
+  const ler = () => {
+    st.emails = box.querySelector('[data-cob-emails]').value; st.instr = box.querySelector('[data-cob-instr]').value;
+    box.querySelectorAll('[data-fx]').forEach(i => { st.faixas[i.dataset.fx][i.dataset.fc] = i.value; });
+  };
+  const ligar = () => {
+    box.querySelector('[data-cob-tipo]').onchange = e => { ler(); st.tipo = e.target.value; desenhar(); };
+    const add = box.querySelector('[data-fx-add]');
+    if (add) add.onclick = () => { ler(); if (st.faixas.length >= 10) return toast('No máximo 10 faixas.', true); st.faixas.splice(st.faixas.length - 1, 0, { ate: '', dias: '15' }); desenhar(); };
+    box.querySelectorAll('[data-fx-rm]').forEach(b => b.onclick = () => { ler(); st.faixas.splice(Number(b.dataset.fxRm), 1); desenhar(); });
+    box.querySelector('[data-cob-salvar]').onclick = async () => {
+      ler();
+      const faixas = st.tipo === 'semanal' ? st.faixas.map((f, k) => ({ ate: k === st.faixas.length - 1 ? null : Number(f.ate),
+        dias: String(f.dias).split(/[^\d]+/).filter(Boolean).map(Number) })) : null;
+      let r; try { r = await api('salvar_cobranca_cliente', { id: c.id, cobranca_tipo: st.tipo, cobranca_faixas: faixas, cobranca_emails: st.emails, cobranca_instrucoes: st.instr }); } catch { return; }
+      c.cobranca_tipo = st.tipo; c.cobranca_faixas = r.cobranca_faixas; c.cobranca_instrucoes = st.instr.trim() || null;
+      c.cobranca_emails = st.emails.split(/[,;\s]+/).filter(Boolean).map(e => e.toLowerCase()).join(', ') || null;
+      st.emails = c.cobranca_emails || '';
+      if (r.cobranca_faixas) st.faixas = r.cobranca_faixas.map(f => ({ ate: f.ate == null ? '' : String(f.ate), dias: f.dias.join('/') }));
+      toast('Cobrança salva.'); desenhar();
+    };
+  };
+  desenhar();
+}

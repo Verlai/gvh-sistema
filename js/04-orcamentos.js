@@ -4,7 +4,7 @@ rota('novo', async (_p, el) => {
   const rep = S.cache.repetir || null; S.cache.repetir = null;
   definirTopoEm(el, rep ? `Novo pedido (repetindo o ${rep.numero})` : 'Novo pedido', `<a class="btn" href="#/pedidos">Voltar</a>`);
   const gestor = ['diretor','administrador'].includes(S.usuario.perfil);
-  let cliente = null, pegarItens, coletarPagamento;
+  let cliente = null, pegarItens, coletarPagamento, semana = null;   // semana: pedido da semana do cliente (Fase 4C)
   el.innerHTML = `
     ${rep ? `<div class="alerta" style="margin-bottom:12px">Repetindo o pedido <b>${esc(rep.numero)}</b>: cliente, itens, valores, entrega e observações foram copiados. <b>Confira os valores</b> e preencha a previsão de entrega e a forma de pagamento.${rep.comArtes ? ` Os itens com "Arte do pedido ${esc(rep.numero)}" recebem a arte final de lá ao criar o pedido.` : ''}</div>` : ''}
     <div class="painel" style="padding:12px 16px"><label class="check"><input type="checkbox" id="np-orc"> <b>Salvar como orçamento</b> <span class="muted small">(aceita nome do cliente sem cadastro; não exige previsão de entrega)</span></label></div>
@@ -67,6 +67,13 @@ rota('novo', async (_p, el) => {
     $('#busca-cli').value = ''; $('#np-cli-nome').value = ''; $('#np-cli-nome-box').classList.add('hidden');
     $('#np-ped-antigos').onclick = () => modalPedidosCliente(c);
     entrega.definirCliente(c);
+    semana = null; avisoSemana($('#cli-escolhido'), c, null);
+    if (coletarPagamento) coletarPagamento.semanal(false);   // no pedido repetido, o componente ainda não existe aqui
+    api('buscar_pedido_semana', { cliente_id: c.id }, true, true).then(r => {
+      if (cliente !== c || !r.semanal) return;
+      semana = r; avisoSemana($('#cli-escolhido'), c, r);
+      if (coletarPagamento && !modoOrc()) coletarPagamento.semanal(true);
+    }).catch(() => {});
   };
   const entrega = ligarEntrega($('#f-np'));
   ligarBuscaCliente($('#busca-cli'), escolher);
@@ -90,6 +97,7 @@ rota('novo', async (_p, el) => {
     $('#np-parc-painel h2').textContent = o ? 'Forma de Pagamento' : 'Forma de Pagamento *';
     $('#np-pag').innerHTML = htmlFormaPagamento(o ? { orcamento: true } : { autorizar: true });
     coletarPagamento = ligarFormaPagamento($('#np-pag'), total, () => $('#np-prev').value, null, () => cliente?.id);
+    if (semana && !o) coletarPagamento.semanal(true);
     pegarItens.definirStatus(!o);
     $('#np-salvar').textContent = o ? 'Salvar orçamento' : 'Criar pedido';
     atualizarTotal();
@@ -120,6 +128,8 @@ rota('novo', async (_p, el) => {
     }
     if (!cliente) return toast('Pedido exige cliente cadastrado. Escolha ou cadastre o cliente.', true);
     if (!$('#np-prev').value) { $('#np-prev').focus(); return toast('Informe a previsão de entrega.', true); }
+    if (semana && semana.pedidos.length && coletarPagamento.forma() === 'boleto'
+        && !await confirmar(`Este cliente já tem o pedido da semana ${semana.pedidos.map(x => '#' + x.numero).join(', ')}. O melhor é incluir os itens nele. Criar outro pedido mesmo assim? Na segunda às 8h os pedidos da semana são cobrados juntos.`, 'Criar outro pedido')) return;
     $('#np-salvar').disabled = true;
     let pag; try { pag = await coletarPagamento(); } catch (e) { $('#np-salvar').disabled = false; if (e.message === 'upload' || e.message === 'tamanho') return; $('#np-parc-painel').scrollIntoView({ behavior: 'smooth', block: 'center' }); return toast(e.message, true); }
     const d = { ...formDados($('#f-np')), observacao_geral: $('#np-obs-geral').value, cliente_id: cliente.id, itens, ...descNP.dados(), frete: $('#np-frete').value,
@@ -135,6 +145,19 @@ rota('novo', async (_p, el) => {
     finally { $('#np-salvar').disabled = false; }
   };
 });
+
+// aviso do pedido da semana (Fase 4C): instruções de cobrança e o pedido desta semana, se já existe
+function avisoSemana(box, c, r) {
+  if (!box) return;
+  let av = box.querySelector('[data-semana]');
+  if (!r) { if (av) av.remove(); return; }
+  if (!av) { av = document.createElement('div'); av.dataset.semana = ''; box.appendChild(av); }
+  const peds = r.pedidos || [];
+  av.innerHTML = `<div class="alerta" style="margin-top:6px"><b>Cobrança semanal:</b> pedidos de boleto deste cliente ficam abertos a semana toda e os boletos saem sozinhos na segunda às 8h.
+    ${peds.length ? `<div style="margin-top:6px">Já existe o pedido da semana ${peds.map(x => `<a href="#/pedido/${esc(x.id)}" data-semana-ir><b>#${esc(x.numero)}</b></a>`).join(', ')}: abra e use "Adicionar item".</div>` : ''}
+    ${r.instrucoes ? `<div class="small" style="margin-top:4px"><span class="muted">Instruções de cobrança:</span> ${esc(r.instrucoes)}</div>` : ''}</div>`;
+  av.querySelectorAll('[data-semana-ir]').forEach(a => a.onclick = () => document.querySelector('.fundo-modal')?.remove());
+}
 
 /* ---------- ORÇAMENTOS ---------- */
 const ORC_NOMES = { aberto:['Em elaboração','b-cinza'], enviado:['Enviado','b-azul'], aceito:['Aprovado pelo cliente','b-verde'], aprovado:['Virou pedido','b-azul'], recusado:['Recusado','b-vermelho'], expirado:['Expirado','b-ambar'] };
@@ -169,6 +192,7 @@ function modalConversao(o, cliente) {
   const prev0 = o.prazo_dias_uteis ? somaDiasUteis(hoje(), Number(o.prazo_dias_uteis)) : '';
   const m = abrirModal({ titulo: `Transformar o orçamento ${o.numero} em pedido`, largo: true, corpo: `
     <p style="margin:0 0 12px">Cliente: <b>${esc(cliente.nome_fantasia || cliente.nome)}</b> · Total: <b id="conv-total">${brl(o.valor_total)}</b></p>
+    <div id="conv-semana"></div>
     <h3 style="margin:0 0 8px">Status inicial de cada item</h3>
     <div class="tabela-wrap"><table><thead><tr><th>Produto</th><th class="dir">Qtd.</th><th class="dir">Total</th><th style="min-width:170px">Status inicial</th></tr></thead><tbody>
       ${itens.map((i, k) => `<tr><td><b>${esc(i.descricao || '')}</b>${i.observacao ? `<div class="small muted">${esc(i.observacao)}</div>` : ''}</td><td class="dir num">${num(i.quantidade)}</td><td class="dir num">${brl(i.valor_total)}</td>
@@ -188,6 +212,9 @@ function modalConversao(o, cliente) {
     aoAbrir: el => {
       const inicial = o.forma_pagamento ? { forma: o.forma_pagamento, obs: o.forma_pagamento_obs, detalhe: o.pagamento_detalhe } : null;
       coletar = ligarFormaPagamento(el.querySelector('#conv-pag'), () => pixAtivo() ? Number(o.valor_pix || 0) : Number(o.valor_total || 0), () => el.querySelector('#conv-prev').value, inicial, () => o.cliente_id || cliente?.id);
+      api('buscar_pedido_semana', { cliente_id: o.cliente_id || cliente?.id }, true, true).then(r => {
+        if (!r.semanal) return; coletar.semanal(true); avisoSemana(el.querySelector('#conv-semana'), cliente, r);
+      }).catch(() => {});
       el.querySelector('#conv-prev').onchange = () => coletar.atualizar();
       const cx = el.querySelector('#conv-pix');
       if (cx) {

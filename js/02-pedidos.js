@@ -119,7 +119,7 @@ rota('pedido', async (id, el) => {
           <h2 style="font-size:20px">${esc(cli.nome_fantasia || cli.nome)}</h2>
           <div class="muted small">${esc(cli.nome_fantasia ? cli.nome : '')} ${cli.cpf_cnpj ? '· ' + esc(fmtDoc(cli.cpf_cnpj)) : ''} ${cli.whatsapp ? '· WhatsApp ' + esc(fmtTel(cli.whatsapp)) : cli.telefone ? '· ' + esc(fmtTel(cli.telefone)) : ''} ${cli.revenda ? badge('Revenda', 'b-azul') : ''}</div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">${badgePed(p.status, p.status_nome)} ${badgeFin(p.status_financeiro, p.status_financeiro_nome)}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${badgePed(p.status, p.status_nome)} ${pedidoDaSemana(p) ? badge('Pedido da semana · boletos na segunda 8h', 'b-azul') : badgeFin(p.status_financeiro, p.status_financeiro_nome)}</div>
       </div>
       ${cli.observacoes ? `<div class="alerta" style="margin-bottom:14px"><b>Observação do cliente:</b> ${esc(cli.observacoes)}</div>` : ''}
       ${excluido ? `<div class="alerta erro" style="margin-bottom:8px"><b>Pedido excluído</b> em ${dataHora(p.excluido_em)}${p.excluido_por_nome ? ' por ' + esc(p.excluido_por_nome) : ''}. Motivo: ${esc(p.motivo_exclusao || '—')}. Ele não aparece mais nas listas; o histórico e os registros financeiros ficam guardados.</div>` : ''}
@@ -199,7 +199,7 @@ rota('pedido', async (id, el) => {
       <div class="painel-cab"><h2>Financeiro</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${(pode('edita_financeiro') || pode('cria_pedidos')) && !cancelado && !(p.recebimentos || []).some(r => r.situacao === 'pago') ? `<button class="btn" onclick="modalTrocarForma()">Trocar forma de pagamento</button>` : ''}
-        ${(pode('edita_financeiro') || pode('cria_pedidos')) && !cancelado && (p.recebimentos || []).filter(r => r.situacao !== 'cancelado').reduce((s, r) => s + Number(r.valor), 0) < Number(p.valor_total) - 0.009 ? `<button class="btn" onclick="modalParcelas()">Lançar pagamento da diferença</button>` : ''}</div></div>
+        ${(pode('edita_financeiro') || pode('cria_pedidos')) && !cancelado && !pedidoDaSemana(p) && (p.recebimentos || []).filter(r => r.situacao !== 'cancelado').reduce((s, r) => s + Number(r.valor), 0) < Number(p.valor_total) - 0.009 ? `<button class="btn" onclick="modalParcelas()">Lançar pagamento da diferença</button>` : ''}</div></div>
       ${alertaPagamentoPedido(p, cancelado)}
       <div class="grade g3" style="margin-bottom:14px">
         <div><div class="small muted">Total do pedido</div><b class="num">${brl(p.valor_total)}</b></div>

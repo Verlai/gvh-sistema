@@ -385,7 +385,8 @@ function ligarFormaPagamento(el, total, prev, inicial, clienteId = () => null) {
   const corpo = raiz.querySelector('[data-fp-corpo]');
   const st = { forma: '', pago: null, mov: null, naoAchou: false, gerarLink: true, qtd: 1, outraQtd: false, parcelas: [], parcManual: false,
                sinal: '', sinalManual: false, sinalPago: null, movSinal: null, naoAchouSinal: false, restante: 'pix', obs: '', autoriza: null,
-               credito: 0, creditoCli: null, usarCredito: false };   // crédito do cliente em "Outros" (Parte C1)
+               credito: 0, creditoCli: null, usarCredito: false,   // crédito do cliente em "Outros" (Parte C1)
+               semanal: false };   // cliente com pedido da semana: boleto sem parcelas (saem na segunda 8h, Fase 4C)
   const enviados = new Map();
   const t2 = () => Math.round(total() * 100) / 100;
   const brlTxt = v => brl(v).replace(/\s/g, ' ');
@@ -439,6 +440,7 @@ function ligarFormaPagamento(el, total, prev, inicial, clienteId = () => null) {
     if (orc && f === 'sinal_restante') return `Sinal de ${brlTxt(Number(st.sinal || 0))} + restante na entrega (${FORMAS_COMB[st.restante]})`;
     if (f === 'pix' || f === 'transferencia') return FORMAS_COMB[f] + (st.pago === true && st.mov ? ' (pago)' : '');
     if (f === 'cartao_credito') return FORMAS_COMB[f] + (!orc && st.gerarLink ? ' (link da Cielo)' : '');
+    if (f === 'boleto' && st.semanal && !orc) return 'Boleto (pedido da semana: boletos na segunda 8h)';
     if (f === 'boleto') return st.parcelas.length > 1 ? `Boleto em ${st.parcelas.length}x` : 'Boleto';
     if (f === 'retirada') return 'Paga na retirada';
     if (f === 'sinal_restante') return `Sinal de ${brlTxt(Number(st.sinal || 0))}${st.sinalPago === true && st.movSinal ? ' (pago)' : ''} + restante a combinar`;
@@ -468,6 +470,8 @@ function ligarFormaPagamento(el, total, prev, inicial, clienteId = () => null) {
     } else if (f === 'cartao_credito') {
       h += `<label class="check" style="margin-top:12px;white-space:normal"><input type="checkbox" data-link ${st.gerarLink ? 'checked' : ''}> Criar o link de pagamento da Cielo agora (crédito, até 3x sem juros)</label>
         <div class="small muted" style="margin-top:4px">${st.gerarLink ? 'Logo depois de salvar, o link aparece para copiar e mandar ao cliente.' : 'Crie depois, no pedido, com "Criar link de pagamento" (ou "Colar link manual" para parcelado com juros).'}</div>`;
+    } else if (f === 'boleto' && st.semanal) {
+      h += '<div class="alerta small" style="margin-top:12px"><b>Pedido da semana:</b> nada de parcelas agora. Os boletos saem sozinhos na segunda às 8h, pela faixa de valor da soma dos pedidos da semana.</div>';
     } else if (f === 'boleto') {
       h += pergunta('Quantos boletos?', chips('qtd', [1, 2, 3, 4, 5, 6].map(n => [n, n + 'x']).concat([['outro', 'Outro']]), st.outraQtd ? 'outro' : st.qtd));
       if (st.outraQtd) h += campo('Quantidade de boletos', 'qtd', 'number', 'min="1" max="24" style="max-width:120px"');
@@ -550,6 +554,8 @@ function ligarFormaPagamento(el, total, prev, inicial, clienteId = () => null) {
       rec = [{ tipo: 'a_vista', valor: t.toFixed(2), vencimento: hoje(), forma_pagamento: f, _mov: st.pago ? st.mov : null }];
     } else if (f === 'cartao_credito') {
       rec = [{ tipo: 'a_vista', valor: t.toFixed(2), vencimento: hoje(), forma_pagamento: 'cartao_credito', _link: st.gerarLink }];
+    } else if (f === 'boleto' && st.semanal) {
+      rec = [];   // o banco também confere: cliente semanal + boleto não leva parcela
     } else if (f === 'boleto') {
       if (!st.parcelas.length) gerarParc();
       const soma = st.parcelas.reduce((s, x) => s + Number(x.valor), 0);
@@ -590,6 +596,12 @@ function ligarFormaPagamento(el, total, prev, inicial, clienteId = () => null) {
              autoriza_sem_pagamento: !!(mostraAut() && st.autoriza === true) };
   };
   coletar.forma = () => st.forma;
+  // cliente com pedido da semana (Fase 4C): sem forma escolhida, já marca Boleto
+  coletar.semanal = v => {
+    st.semanal = !!v;
+    if (st.semanal && !st.forma && !orc) { st.forma = 'boleto'; render(); raiz.dispatchEvent(new CustomEvent('fp-forma')); }
+    else if (st.forma) render();
+  };
   coletar.atualizar = () => {
     if (st.forma === 'boleto' && !st.parcManual) gerarParc();
     if (st.forma === 'sinal_restante') sugerirSinal();
@@ -629,7 +641,8 @@ function modalTrocarForma() {
   let coletar;
   const m = abrirModal({ titulo: 'Trocar forma de pagamento', largo: true, corpo: `<p class="small muted" style="margin:0 0 12px">Forma atual: <b>${esc(FORMAS_COMB[p.forma_pagamento] || '—')}</b>. Os pagamentos em aberto são substituídos pela nova forma, sobre o total de <b>${brl(p.valor_total)}</b>. A troca fica no histórico do pedido.</p>${avisoLinkCielo(p.recebimentos) ? `<p class="small" style="margin:0 0 12px;color:var(--vermelho)">${esc(avisoLinkCielo(p.recebimentos).trim())}</p>` : ''}${htmlFormaPagamento()}`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Trocar forma</button>`,
-    aoAbrir: el => { coletar = ligarFormaPagamento(el, () => Number(p.valor_total), () => p.data_prevista_entrega, null, () => p.cliente_id || p.cliente?.id); } });
+    aoAbrir: el => { coletar = ligarFormaPagamento(el, () => Number(p.valor_total), () => p.data_prevista_entrega, null, () => p.cliente_id || p.cliente?.id);
+      if ((p.cliente || {}).cobranca_tipo === 'semanal') coletar.semanal(true); } });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   m.el.querySelector('[data-s]').onclick = async () => {
     let r; try { r = await coletar(); } catch (e) { if (e.message !== 'upload' && e.message !== 'tamanho') toast(e.message, true); return; }
@@ -645,7 +658,11 @@ async function autorizarSemPagamento(autorizar) {
   if (!await confirmar(msg, autorizar ? 'Autorizar' : 'Retirar autorização')) return;
   await api('autorizar_sem_pagamento', { pedido_id: p.id, autorizar }); toast(autorizar ? 'Autorizado produzir sem pagamento.' : 'Autorização retirada.'); recarregar();
 }
+// pedido da semana ainda não fechado (Fase 4C): boleto, cliente semanal e nenhum pagamento lançado (igual a fn_pedido_da_semana)
+const pedidoDaSemana = p => p.forma_pagamento === 'boleto' && (p.cliente || {}).cobranca_tipo === 'semanal' && !p.cancelado_em && !p.excluido_em
+  && !(p.recebimentos || []).some(r => r.situacao !== 'cancelado');
 function alertaPagamentoPedido(p, cancelado) {
+  if (!cancelado && pedidoDaSemana(p)) return `<div class="alerta" style="margin-bottom:12px"><b>Pedido da semana:</b> os boletos saem sozinhos na segunda às 8h, pela faixa de valor da soma dos pedidos da semana deste cliente. Até lá, inclua aqui os itens da semana.${(p.cliente || {}).cobranca_instrucoes ? `<div class="small" style="margin-top:4px"><span class="muted">Instruções de cobrança:</span> ${esc(p.cliente.cobranca_instrucoes)}</div>` : ''}</div>`;
   if (cancelado || !p.forma_pagamento || !p.sem_pagamento) return '';
   const meu = ['diretor','administrador'].includes(S.usuario.perfil) || (pode('cria_pedidos') && (p.vendedor_id === S.usuario.id || p.criado_por === S.usuario.id));
   if (FORMAS_LIBERAM.includes(p.forma_pagamento)) return `<div class="alerta" style="margin-bottom:12px">Ainda sem pagamento. Como a forma é <b>${esc(FORMAS_COMB[p.forma_pagamento])}</b>, os itens podem seguir para a pré-impressão (com a etiqueta "Falta pagamento").</div>`;
@@ -775,10 +792,11 @@ async function modalCliente(id, aoSalvar, nomeInicial = '') {
     </form>
     <div id="cli-contatos" class="hidden"><div class="painel-cab" style="margin-bottom:6px"><h3>Contatos</h3>${podeEditar ? '<button type="button" class="btn peq" id="add-contato">Adicionar contato</button>' : ''}</div>
       <div id="contatos"></div></div>
-    ${id ? '<div data-cli-gab></div>' : ''}
+    ${id ? '<div data-cli-cob></div><div data-cli-gab></div>' : ''}
     ${c.pedidos && c.pedidos.length ? `<div><h3 style="margin-bottom:6px">Últimos pedidos</h3><table><tbody>${c.pedidos.map(p => `<tr class="clicavel" onclick="location.hash='#/pedido/${p.id}';document.querySelector('.fundo-modal')?.remove()"><td><b>${esc(p.numero)}</b></td><td>${data(p.created_at)}</td><td>${esc(p.status_nome)}</td>${pode('ve_valores') ? `<td class="dir num">${brl(p.valor_total)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : ''}`,
     rodape: podeEditar ? `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar cliente</button>` : `<button class="btn" data-v>Fechar</button>` });
   const f = $('#f-cli', m.el); const s = m.el.querySelector('[data-s]');
+  if (id) blocoCobrancaCliente(m.el.querySelector('[data-cli-cob]'), c);   // 07-financeiro.js (Fase 4C)
   if (id) carregarGabaritos().then(() => {
     const box = m.el.querySelector('[data-cli-gab]'); if (!box) return;
     const lista = gruposGabarito().flatMap(gr => gr.gabaritos.filter(g => g.cliente_id === id && g.ativo).map(g => ({ gr, g })));
