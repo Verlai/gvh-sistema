@@ -162,7 +162,7 @@ function usoMovimento(m) {
     return `<span class="small">Devolve o Pix de ${data(d.data)} (${brl(d.valor)})</span>${peds ? '<br>' + peds : ''}`;
   }
   const dev = Number(m.devolvido) > 0 ? `<div class="small" style="color:var(--vermelho)">devolvido ${brl(m.devolvido)}</div>` : '';
-  const usos = (m.usos || []).map(u => `<a href="#/pedido/${esc(u.pedido_id)}">#${esc(u.numero)}</a>${u.credito ? ' <span class="small muted">→ crédito do cliente</span>' : ''}${(m.usos.length > 1 || Number(u.valor) !== Number(m.valor)) ? ` <span class="small muted">${brl(u.valor)}</span>` : ''}${u.origem === 'automatico' ? ' <span class="small muted">(automático)</span>' : ''}`);
+  const usos = (m.usos || []).map(u => `<a href="#/pedido/${esc(u.pedido_id)}">#${esc(u.numero)}</a>${u.credito ? ' <span class="small muted">→ crédito do cliente</span>' : ''}${u.juros ? ' <span class="small muted">→ juros/multa do boleto</span>' : ''}${(m.usos.length > 1 || Number(u.valor) !== Number(m.valor)) ? ` <span class="small muted">${brl(u.valor)}</span>` : ''}${u.origem === 'automatico' ? ' <span class="small muted">(automático)</span>' : ''}`);
   const sobra = m.pode_usar && Number(m.saldo) > 0;
   return usos.join('<br>') + (sobra ? `${usos.length ? `<div class="small muted">sobra ${brl(m.saldo)}</div>` : badge('Sem pedido', 'b-ambar')}` : '') + dev || '—';
 }
@@ -539,7 +539,13 @@ function htmlBoleto(r) {
   if (s === 'cancelado' && r.situacao === 'aberto') return `<div class="small muted">Boleto cancelado${r.boleto_cancelado_no_inter_em ? '' : ' · cancelando no Inter…'}</div>`;
   if (s !== 'ativo' && s !== 'pago') return '';
   const pdf = urlSegura(r.boleto_pdf_url);
-  return `<div class="small">${s === 'pago' ? 'Boleto pago' : 'Boleto vence ' + esc(data(r.boleto_vencimento))}
+  // Fase 4B: como foi pago, juros/multa guardados à parte e pago no Inter sem baixa automática
+  const como = { PIX: ' pelo Pix do boleto', BOLETO: ' pelo código de barras' }[r.boleto_origem] || '';
+  const pago = 'Boleto pago' + como + (r.boleto_pago_em ? ' em ' + data(r.boleto_pago_em) : '');
+  const juros = Number(r.boleto_juros) > 0 ? ` <span class="muted">· inclui ${esc(brl(r.boleto_juros))} de juros/multa</span>` : '';
+  const problema = s === 'pago' && r.boleto_problema
+    ? `<div class="small" style="color:var(--vermelho)">Pago no Inter sem baixa automática: ${esc(r.boleto_problema)}. O financeiro confere.</div>` : '';
+  return `${problema}<div class="small">${s === 'pago' ? esc(pago) + juros : 'Boleto vence ' + esc(data(r.boleto_vencimento))}
     <button class="btn link peq" onclick="baixarBoleto('${r.id}')" title="Baixa o PDF do boleto direto do Inter">Baixar PDF</button>
     ${pdf ? ` · <a href="${esc(pdf)}" target="_blank" rel="noopener">Ver no Drive</a>` : ''}
     ${s === 'ativo' && r.boleto_linha ? `<button class="btn link peq" onclick="copiarBoleto('${r.id}', 'linha')">Copiar linha</button>` : ''}
@@ -548,6 +554,7 @@ function htmlBoleto(r) {
 function botoesBoleto(r) {
   if (r.boleto_situacao === 'ativo' || r.boleto_situacao === 'emitindo')
     return `<button class="btn link peq" onclick="cancelarBoleto('${r.id}')" title="Cancela o boleto no Inter; o cliente não consegue mais pagar">Cancelar boleto</button>`;
+  if (r.boleto_situacao === 'pago') return '';   // pago no Inter sem baixa: não emite outro (o financeiro resolve)
   return `<button class="btn peq" onclick="emitirBoleto('${r.id}')">Emitir boleto</button>`;
 }
 // busca o PDF no Inter na hora (não depende da cópia no Drive) e salva no computador: "Pedido 8 boleto 1 de 3.pdf"
