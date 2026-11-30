@@ -216,7 +216,7 @@ const COR_STATUS = {
   pre_impressao:'b-ambar', em_producao:'b-ambar', despachado:'b-azul', expedicao:'b-verde', em_transporte:'b-verde', aguardando_retirada:'b-verde',
   entregue:'b-verde', concluido:'b-escuro', cancelado:'b-vermelho'
 };
-const COR_FIN = { pago:'b-verde', atrasado:'b-vermelho', boleto:'b-azul', sinal_pago:'b-ambar', aguardando_pagamento:'b-cinza' };
+const COR_FIN = { pago:'b-verde', atrasado:'b-vermelho', boleto:'b-azul', sinal_pago:'b-ambar', aguardando_pagamento:'b-cinza', semana:'b-azul' };
 const nomeStatusItem = c => (S.base?.status_item || []).find(s => s.codigo === c)?.nome || c;
 const ordemStatus = c => Number((S.base?.status_item || []).find(s => s.codigo === c)?.ordem ?? 0);
 const nomeStatusPed = c => (S.base?.status_pedido || []).find(s => s.codigo === c)?.nome || c;

@@ -38,7 +38,7 @@ rota('pedidos', async (_p, el) => {
       <div class="linha-form">
         <label class="campo" style="flex:2">Buscar<input type="search" id="f-busca" placeholder="Número do pedido ou cliente (procura também nos concluídos)" value="${esc(f.busca)}"></label>
         ${pode('ve_financeiro') ? `<label class="campo">Financeiro<select id="f-fin"><option value="">Todos</option>
-          ${[['aguardando_pagamento','Aguardando pagamento'],['sinal_pago','Sinal pago'],['boleto','Boleto'],['atrasado','Pagamento atrasado'],['pago','Pago']]
+          ${[['aguardando_pagamento','Aguardando pagamento'],['semana','Pedido da semana'],['sinal_pago','Sinal pago'],['boleto','Boleto'],['atrasado','Pagamento atrasado'],['pago','Pago']]
             .map(([v,n]) => `<option value="${v}" ${f.fin === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
         <label class="campo">Vendedor<select id="f-vend"><option value="">Todos</option>
           ${S.base.vendedores.map(v => `<option value="${v.id}" ${f.vendedor === v.id ? 'selected' : ''}>${esc(v.nome)}</option>`).join('')}</select></label>
