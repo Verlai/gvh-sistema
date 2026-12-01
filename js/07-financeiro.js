@@ -713,3 +713,305 @@ async function previaSemana(pedidoId) {
     m.fechar(); toast('Semana fechada. Os boletos saem no Inter em alguns minutos (um a cada 2 minutos).'); recarregar();
   };
 }
+
+/* ---------- RESULTADO E PLANO DE CONTAS (Módulo 6, plano de contas Etapa 1) ----------
+   A classificação do extrato é feita no banco na hora da leitura: à mão > regra (CPF/CNPJ ou nome) > automático.
+   Só quem edita o financeiro (Diretor, Administrador, Financeiro). */
+const GRUPOS_CONTA = [
+  ['receita', 'Receitas'], ['deducao', 'Deduções da venda'],
+  ['custo_direto_variavel', 'Custos diretos variáveis'], ['custo_indireto_variavel', 'Custos indiretos variáveis'],
+  ['custo_direto_fixo', 'Custos diretos fixos'], ['custo_indireto_fixo', 'Custos indiretos fixos'],
+  ['despesa_operacional', 'Despesas operacionais'], ['despesa_nao_operacional', 'Despesas não operacionais'],
+  ['despesa_financeira', 'Despesas financeiras'], ['fora_resultado', 'Fora do resultado (só caixa)']];
+const NOME_GRUPO = Object.fromEntries(GRUPOS_CONTA);
+const NATUREZA_CONTA = { entrada: 'Entrada', saida: 'Saída', ambos: 'Entrada e saída' };
+const ORIGEM_CLASSIF = { manual: 'à mão', regra: 'regra', padrao: 'automático' };
+const nomeConta = id => { const c = (S.plano?.contas || []).find(x => x.id === Number(id)); return c ? `${c.codigo} · ${c.nome}` : '—'; };
+const nomeCentro = id => ((S.plano?.centros || []).find(x => x.id === Number(id)) || {}).nome || '';
+const optsContas = (sel, natureza) => GRUPOS_CONTA.map(([g, n]) => {
+  const cs = S.plano.contas.filter(c => c.grupo === g && (c.ativo || c.id === Number(sel)) && (!natureza || c.natureza === 'ambos' || c.natureza === natureza));
+  return cs.length ? `<optgroup label="${esc(n)}">${cs.map(c => `<option value="${c.id}" ${c.id === Number(sel) ? 'selected' : ''}>${esc(c.codigo + ' · ' + c.nome)}</option>`).join('')}</optgroup>` : '';
+}).join('');
+const optsCentros = (sel, vazio) => `<option value="">${esc(vazio)}</option>` + S.plano.centros.filter(c => c.ativo || c.id === Number(sel))
+  .map(c => `<option value="${c.id}" ${c.id === Number(sel) ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
+const valorRes = v => { const n = Number(v) || 0; return `<span class="num" style="white-space:nowrap;color:var(${n < 0 ? '--vermelho' : n > 0 ? '--verde' : '--texto-3'})">${n < 0 ? '− ' : ''}${brl(Math.abs(n))}</span>`; };
+
+rota('resultado', async (_p, el) => {
+  if (!pode('edita_financeiro')) throw new Error('Seu perfil não acessa o resultado.');
+  definirTopoEm(el, 'Resultado e plano de contas', `<button class="btn" onclick="recarregar()">Atualizar</button>`);
+  const f = S.cache.filtroRes || (S.cache.filtroRes = { aba: 'resultado', mes: hoje().slice(0, 7) });
+  S.plano = await api('plano_contas');
+  const abas = [['resultado', 'Resultado do mês'], ['classificar', 'Classificar'], ['contas', 'Plano de contas'], ['regras', 'Regras']];
+  const chips = `<div class="chips" style="margin-bottom:12px">${abas.map(([k, n]) => `<button class="chip ${f.aba === k ? 'ativo' : ''}" data-aba-res="${k}">${n}</button>`).join('')}</div>`;
+  if (f.aba === 'classificar') await filaClassificar(el, chips);
+  else if (f.aba === 'contas') planoContasTela(el, chips);
+  else if (f.aba === 'regras') regrasTela(el, chips);
+  else await resultadoMes(el, chips, f);
+  $$('[data-aba-res]').forEach(b => b.onclick = () => { f.aba = b.dataset.abaRes; recarregar(); });
+});
+
+// aba "Resultado do mês": por caixa (o que entrou e saiu no Inter no mês), com CV%, DF% e margem
+async function resultadoMes(el, chips, f) {
+  const r = await api('resultado_mes', { mes: f.mes });
+  const g = k => Number(r.grupos[k] || 0);
+  const pct = v => v === null || v === undefined ? '—' : String(v).replace('.', ',') + '%';
+  const grupo = k => {
+    const cs = r.contas.filter(c => c.grupo === k);
+    if (!cs.length) return '';
+    return blocoExp('res-' + k, `<span style="display:inline-flex;justify-content:space-between;gap:12px;width:calc(100% - 28px);vertical-align:middle"><span>${esc(NOME_GRUPO[k])}</span>${valorRes(g(k))}</span>`,
+      `<table><tbody>${cs.map(c => `<tr><td>${esc(c.codigo + ' · ' + c.nome)}${c.amortizacao ? ' ' + badge('Amortização', 'b-ambar') : ''}
+        <span class="small muted">· ${esc(c.qtd)} mov.</span></td><td class="dir">${valorRes(c.total)}</td>
+        <td class="dir"><button class="btn link peq" data-ver-conta="${c.id}">Ver</button></td></tr>`).join('')}</tbody></table>`, false);
+  };
+  const sub = (rot, v) => `<div style="display:flex;justify-content:space-between;padding:10px 4px;border-top:2px solid var(--linha)"><b>${esc(rot)}</b><b>${valorRes(v)}</b></div>`;
+  const mc = g('receita') + g('deducao') + g('custo_direto_variavel') + g('custo_indireto_variavel');
+  const pend = r.a_classificar || {};
+  const ind = r.indicadores || {};
+  el.innerHTML = `
+    <div class="painel filtros">${chips}
+      <div class="linha-form" style="margin-bottom:12px">
+        <label class="campo" style="max-width:220px">Mês<input type="month" id="res-mes" value="${esc(f.mes)}"></label>
+      </div>
+      ${Number(pend.qtd) ? `<div class="alerta" style="margin-bottom:12px">${esc(pend.qtd)} movimento(s) do mês ainda sem conta (${brl(pend.valor)}). O resultado fica incompleto até classificar. <button class="btn link peq" id="res-ir-fila">Classificar agora</button></div>` : ''}
+      <div class="grade g4" style="margin-bottom:14px">
+        <div class="cartao-num"><span class="n num">${brl(r.vendas)}</span><span class="muted small">Receitas de vendas</span></div>
+        <div class="cartao-num"><span class="n num">${valorRes(r.resultado)}</span><span class="muted small">Resultado (${pct(ind.resultado_pct)})</span></div>
+        <div class="cartao-num"><span class="n num">${pct(ind.cv_pct)}</span><span class="muted small">CV: custo variável sobre as vendas</span></div>
+        <div class="cartao-num"><span class="n num">${pct(ind.df_pct)}</span><span class="muted small">DF: despesa fixa sobre as vendas</span></div>
+      </div>
+      <div class="lista-exp">
+        ${grupo('receita')}${grupo('deducao')}${grupo('custo_direto_variavel')}${grupo('custo_indireto_variavel')}
+        ${sub(`Margem de contribuição (${pct(ind.mc_pct)})`, mc)}
+        ${grupo('custo_direto_fixo')}${grupo('custo_indireto_fixo')}${grupo('despesa_operacional')}${grupo('despesa_nao_operacional')}${grupo('despesa_financeira')}
+        ${sub('Resultado do mês', r.resultado)}
+        ${grupo('fora_resultado')}
+      </div>
+      ${!r.contas.length ? '<div class="vazio">Nenhum movimento classificado neste mês.</div>' : ''}
+      ${blocoExp('res-como', 'Como funciona', `<p class="small muted" style="margin:0">É o resultado <b>por caixa</b>: tudo o que entrou e saiu da conta do Inter no mês, cada movimento na sua conta. Entradas de clientes (Pix, boleto, Cielo) vão sozinhas para "Receitas de vendas"; juros e multa de boleto, para "Receita de juros". As saídas são classificadas pelas regras (CPF/CNPJ ou nome); o que nenhuma regra pega vai para "Classificar". CV = deduções + custos variáveis; DF = custos fixos + despesas operacionais + financeiras; margem de contribuição = o que sobra das vendas depois do CV. A conta "Dívidas" (parcela de empréstimo) entra inteira, com principal e juros, por enquanto. O rateio do balcão (pago pela Ruth) ainda não aparece aqui: ele não passa pelo extrato.</p>`, false, 'leve')}
+    </div>`;
+  $('#res-mes').onchange = e => { if (e.target.value) { f.mes = e.target.value; recarregar(); } };
+  const ir = $('#res-ir-fila'); if (ir) ir.onclick = () => { f.aba = 'classificar'; recarregar(); };
+  $$('[data-ver-conta]').forEach(b => b.onclick = () => {
+    const [a, mm] = f.mes.split('-').map(Number), fim = new Date(a, mm, 0).getDate();
+    S.cache.filtroClass = { modo: 'todos', busca: '', de: f.mes + '-01', ate: `${f.mes}-${String(fim).padStart(2, '0')}`, conta_id: b.dataset.verConta };
+    zerarLista('class'); f.aba = 'classificar'; recarregar();
+  });
+}
+
+// aba "Classificar": fila do que nenhuma regra pegou (ou todos, para conferir e corrigir)
+async function filaClassificar(el, chips) {
+  const g = S.cache.filtroClass || (S.cache.filtroClass = { modo: 'pendentes', busca: '', de: '', ate: '', conta_id: '' });
+  const r = await api('classificar_lista', { ...g, limite: limLista('class') });
+  const mov = r.movimentos; S.movClass = Object.fromEntries(mov.map(m => [m.id, m]));
+  const pend = g.modo === 'pendentes';
+  el.innerHTML = `
+    <div class="painel filtros">${chips}
+      <div class="chips" style="margin-bottom:12px">
+        <button class="chip ${pend ? 'ativo' : ''}" data-modo="pendentes">Sem conta</button>
+        <button class="chip ${!pend ? 'ativo' : ''}" data-modo="todos">Todos</button></div>
+      <div class="linha-form" style="margin-bottom:12px">
+        <label class="campo" style="flex:2">Buscar<input type="search" id="cl-busca" value="${esc(g.busca)}" placeholder="Nome ou descrição"></label>
+        ${!pend ? `<label class="campo" style="flex:2">Conta<select id="cl-conta"><option value="">Todas</option>${optsContas(g.conta_id)}</select></label>` : ''}
+        <label class="campo">De<input type="date" id="cl-de" value="${esc(g.de)}"></label>
+        <label class="campo">Até<input type="date" id="cl-ate" value="${esc(g.ate)}"></label>
+      </div>
+      ${blocoExp('cl-como', 'Como funciona', '<p class="small muted" style="margin:0">Sem datas, mostra os últimos 60 dias. "Sem conta" são os movimentos que nenhuma regra pegou. Marque um ou vários e clique em "Classificar". Com "Sempre que for este CPF/CNPJ", o sistema cria uma regra e os próximos pagamentos para a mesma pessoa ou empresa entram sozinhos (os antigos também). Pix pequeno para pessoa física chega com a sugestão "Entregas" (motoboy): confira e use "Aceitar sugestão". A classificação à mão vale acima de qualquer regra.</p>', false, 'leve')}
+      ${!mov.length ? `<div class="vazio">${pend ? 'Nada para classificar. Tudo em dia.' : 'Nenhum movimento neste filtro.'}</div>` : `
+      <div class="tabela-wrap"><table>
+        <thead><tr><th><input type="checkbox" id="cl-todos" aria-label="Selecionar todos"></th><th>Data</th><th>De / para</th><th>Conta</th><th class="dir">Valor</th><th></th></tr></thead>
+        <tbody>${mov.map(m => `<tr>
+          <td><input type="checkbox" class="sel-cl" value="${esc(m.id)}"></td>
+          <td class="num">${data(m.data)}</td>
+          <td>${esc(m.nome || m.titulo || '—')}<div class="small muted">${esc([m.pessoa === 'PF' ? 'Pessoa física' : m.pessoa === 'PJ' ? fmtDoc(m.documento) : '', TIPOS_MOV[m.tipo] || m.tipo, m.descricao_pix].filter(Boolean).join(' · '))}</div></td>
+          <td>${m.conta_id ? `${esc(nomeConta(m.conta_id))}<div class="small muted">${esc(ORIGEM_CLASSIF[m.origem] || '')}${m.centro_id ? ' · ' + esc(nomeCentro(m.centro_id)) : ''}${Number(m.juros) ? ' · juros ' + brl(m.juros) : ''}</div>`
+              : m.sugestao_conta_id ? badge('Sugestão: ' + nomeConta(m.sugestao_conta_id), 'b-azul') : badge('Sem conta', 'b-ambar')}</td>
+          <td class="dir num" style="color:var(${m.operacao === 'C' ? '--verde' : '--vermelho'})">${m.operacao === 'D' ? '− ' : ''}${brl(m.valor)}</td>
+          <td class="dir"><button class="btn link peq" data-cl="${esc(m.id)}">${m.conta_id ? 'Mudar' : 'Classificar'}</button></td>
+        </tr>`).join('')}</tbody></table></div>
+      <div class="barra-acao"><span id="cl-cont">Nenhum selecionado</span>
+        <button class="btn" id="cl-sug" disabled>Aceitar sugestão</button>
+        <button class="btn prim" id="cl-ok" disabled>Classificar selecionados</button></div>`}
+      ${rodapeLista('class', mov.length, r.total, 'movimento(s)', `Total: ${brl(r.soma)}`)}
+    </div>`;
+  ligarMais(el, 'class', recarregar);
+  const filtrar = () => { zerarLista('class'); recarregar(); };
+  $$('[data-modo]').forEach(b => b.onclick = () => { g.modo = b.dataset.modo; if (g.modo === 'pendentes') g.conta_id = ''; filtrar(); });
+  let t; $('#cl-busca').oninput = e => { g.busca = e.target.value; clearTimeout(t); t = setTimeout(filtrar, 450); };
+  $('#cl-de').onchange = e => { g.de = e.target.value; filtrar(); };
+  $('#cl-ate').onchange = e => { g.ate = e.target.value; filtrar(); };
+  const sc = $('#cl-conta'); if (sc) sc.onchange = e => { g.conta_id = e.target.value; filtrar(); };
+  if (!mov.length) return;
+  const selecionados = () => $$('.sel-cl:checked').map(c => c.value);
+  const comSug = ids => ids.filter(id => !S.movClass[id].conta_id && S.movClass[id].sugestao_conta_id);
+  const atualizar = () => {
+    const ids = selecionados(), soma = ids.reduce((s, id) => s + Number(S.movClass[id].valor), 0);
+    $('#cl-cont').textContent = ids.length ? `${ids.length} selecionado(s) · ${brl(soma)}` : 'Nenhum selecionado';
+    $('#cl-ok').disabled = !ids.length; $('#cl-sug').disabled = !comSug(ids).length;
+  };
+  $$('.sel-cl').forEach(c => c.onchange = atualizar);
+  $('#cl-todos').onchange = e => { $$('.sel-cl').forEach(c => c.checked = e.target.checked); atualizar(); };
+  $$('[data-cl]').forEach(b => b.onclick = () => modalClassificar([b.dataset.cl]));
+  $('#cl-ok').onclick = () => modalClassificar(selecionados());
+  $('#cl-sug').onclick = async e => {
+    const ids = comSug(selecionados()), grupos = {};
+    ids.forEach(id => (grupos[S.movClass[id].sugestao_conta_id] ||= []).push(id));
+    let n = 0;
+    try { await ocupado(e.currentTarget, async () => { for (const [conta_id, lista] of Object.entries(grupos)) n += (await api('movimento_classificar', { ids: lista, conta_id })).alterados; }); }
+    catch { recarregar(); return; }
+    toast(`${n} movimento(s) classificado(s) pela sugestão.`); recarregar();
+  };
+}
+function modalClassificar(ids) {
+  const movs = ids.map(id => S.movClass[id]).filter(Boolean);
+  if (!movs.length) return;
+  const ops = [...new Set(movs.map(m => m.operacao))];
+  const natureza = ops.length === 1 ? (ops[0] === 'C' ? 'entrada' : 'saida') : null;
+  const semDoc = movs.some(m => !m.tem_documento), soma = movs.reduce((s, m) => s + Number(m.valor), 0);
+  const manual = movs.some(m => m.origem === 'manual'), um = movs.length === 1 ? movs[0] : null;
+  const sel = um ? (um.conta_id || um.sugestao_conta_id || '') : '';
+  const m = abrirModal({ titulo: 'Classificar', corpo: `
+    <p class="small" style="margin:0 0 12px">${um ? `<b>${esc(um.nome || um.titulo || '—')}</b> · ${data(um.data)} · ${um.operacao === 'D' ? 'saída' : 'entrada'} de <b>${brl(um.valor)}</b>`
+      : `${movs.length} movimentos · <b>${brl(soma)}</b>`}</p>
+    ${!natureza ? '<p class="small" style="color:var(--vermelho);margin:0 0 10px">Há entradas e saídas juntas: só aparecem as contas que servem para as duas.</p>' : ''}
+    <label class="campo">Conta *<select id="mc-conta"><option value="">Escolha…</option>${optsContas(sel, natureza || 'ambos')}</select></label>
+    <label class="campo">Centro de custo<select id="mc-centro">${optsCentros(um && um.origem === 'manual' ? um.centro_id : '', 'O da conta')}</select></label>
+    <label class="check" style="white-space:normal;margin-top:8px"><input type="checkbox" id="mc-regra" ${semDoc ? 'disabled' : ''}>
+      Sempre que for ${movs.length > 1 ? 'estes CPFs/CNPJs' : 'este CPF/CNPJ'} (cria uma regra; vale também para os movimentos antigos)</label>
+    ${semDoc ? '<p class="small muted" style="margin:4px 0 0">Há movimento sem CPF/CNPJ no extrato: dá para classificar, mas não para criar regra.</p>' : ''}
+    <label class="campo hidden" id="mc-forn-c" style="margin-top:8px">Fornecedor do cadastro<select id="mc-forn"><option value="">Nenhum</option>${S.plano.fornecedores.map(x => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('')}</select></label>`,
+    rodape: `<button class="btn" data-v>Voltar</button>${manual ? '<button class="btn" data-des>Desfazer à mão</button>' : ''}<button class="btn prim" data-s>Salvar</button>` });
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  const regra = $('#mc-regra', m.el), forn = $('#mc-forn-c', m.el), conta = $('#mc-conta', m.el);
+  const mostrarForn = () => forn.classList.toggle('hidden', !regra.checked);
+  regra.onchange = mostrarForn; conta.onchange = mostrarForn;
+  const des = m.el.querySelector('[data-des]');
+  if (des) des.onclick = async () => {
+    try { await ocupado(des, () => api('movimento_classificar', { ids, conta_id: null })); } catch { return; }
+    m.fechar(); toast('Classificação à mão desfeita: vale a regra ou o automático.'); recarregar();
+  };
+  m.el.querySelector('[data-s]').onclick = async e => {
+    if (!conta.value) return toast('Escolha a conta.', true);
+    const d = { ids, conta_id: conta.value, centro_id: $('#mc-centro', m.el).value, regra: regra.checked, fornecedor_id: regra.checked ? $('#mc-forn', m.el).value : '' };
+    let x; try { x = await ocupado(e.currentTarget, () => api('movimento_classificar', d)); } catch { return; }
+    m.fechar(); toast(d.regra ? `Regra salva (${x.regras}). Os movimentos desta pessoa ou empresa entram sozinhos nesta conta.` : `${x.alterados} movimento(s) classificado(s).`); recarregar();
+  };
+}
+
+// aba "Plano de contas": contas por grupo e centros de custo (nada é apagado; desativa)
+function planoContasTela(el, chips) {
+  const P = S.plano;
+  const grupos = GRUPOS_CONTA.map(([g, n]) => {
+    const cs = P.contas.filter(c => c.grupo === g);
+    if (!cs.length) return '';
+    return blocoExp('pc-' + g, `${esc(n)} <span class="small muted">· ${cs.filter(c => c.ativo).length} conta(s)</span>`,
+      `<table><tbody>${cs.map(c => `<tr${c.ativo ? '' : ' style="opacity:.55"'}>
+        <td class="num" style="width:60px"><b>${esc(c.codigo)}</b></td>
+        <td>${esc(c.nome)}${c.amortizacao ? ' ' + badge('Amortização', 'b-ambar') : ''}${c.ativo ? '' : ' ' + badge('Desativada', 'b-cinza')}
+          ${c.observacao ? `<div class="small muted">${esc(c.observacao)}</div>` : ''}</td>
+        <td class="small">${esc(nomeCentro(c.centro_id) || '—')}</td>
+        <td class="small muted">${esc(NATUREZA_CONTA[c.natureza] || '')}${Number(c.regras) ? ` · ${esc(c.regras)} regra(s)` : ''}</td>
+        <td class="dir"><button class="btn link peq" data-pc="${c.id}">Editar</button></td></tr>`).join('')}</tbody></table>`, false);
+  }).join('');
+  el.innerHTML = `
+    <div class="painel filtros">${chips}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn prim" id="pc-nova">Nova conta</button></div>
+      <div class="lista-exp">${grupos}</div>
+      ${blocoExp('pc-centros', `Centros de custo <span class="small muted">· ${P.centros.filter(c => c.ativo).length}</span>`, `
+        <div class="chips" style="margin-bottom:10px">${P.centros.map(c => `<button class="chip ${c.ativo ? '' : 'inativo'}" data-cc="${c.id}" title="Editar">${esc(c.nome)}${c.ativo ? '' : ' (desativado)'}</button>`).join('')}</div>
+        <button class="btn peq" id="cc-novo">Novo centro</button>`, false)}
+    </div>`;
+  $('#pc-nova').onclick = () => modalConta();
+  $$('[data-pc]').forEach(b => b.onclick = () => modalConta(P.contas.find(c => c.id === Number(b.dataset.pc))));
+  $('#cc-novo').onclick = () => modalCentro();
+  $$('[data-cc]').forEach(b => b.onclick = () => modalCentro(P.centros.find(c => c.id === Number(b.dataset.cc))));
+}
+function modalConta(c) {
+  const novo = !c; c = c || { ativo: true, natureza: 'saida', grupo: 'despesa_operacional' };
+  const m = abrirModal({ titulo: novo ? 'Nova conta' : 'Editar conta', corpo: `
+    <div class="linha-form">
+      <label class="campo" style="max-width:110px">Código *<input type="number" id="ct-cod" min="1" value="${esc(c.codigo ?? '')}"></label>
+      <label class="campo" style="flex:3">Nome *<input type="text" id="ct-nome" maxlength="120" value="${esc(c.nome || '')}"></label>
+    </div>
+    <label class="campo">Grupo *<select id="ct-grupo">${GRUPOS_CONTA.map(([g, n]) => `<option value="${g}" ${g === c.grupo ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+    <div class="linha-form">
+      <label class="campo">Usada em<select id="ct-nat">${Object.entries(NATUREZA_CONTA).map(([k, n]) => `<option value="${k}" ${k === c.natureza ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <label class="campo">Centro de custo<select id="ct-centro">${optsCentros(c.centro_id, 'Nenhum')}</select></label>
+    </div>
+    <label class="campo">Observação<input type="text" id="ct-obs" maxlength="300" value="${esc(c.observacao || '')}"></label>
+    <label class="check" style="white-space:normal"><input type="checkbox" id="ct-amort" ${c.amortizacao ? 'checked' : ''}> Parcela de empréstimo (amortização)</label>
+    ${novo ? '' : `<label class="check"><input type="checkbox" id="ct-ativo" ${c.ativo ? 'checked' : ''}> Ativa</label>`}`,
+    rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  m.el.querySelector('[data-s]').onclick = async e => {
+    const d = { id: c.id || '', codigo: $('#ct-cod', m.el).value, nome: $('#ct-nome', m.el).value.trim(), grupo: $('#ct-grupo', m.el).value,
+                natureza: $('#ct-nat', m.el).value, centro_id: $('#ct-centro', m.el).value, observacao: $('#ct-obs', m.el).value.trim(),
+                amortizacao: $('#ct-amort', m.el).checked };
+    if (!novo) d.ativo = $('#ct-ativo', m.el).checked;
+    if (!d.codigo || !d.nome) return toast('Informe o código e o nome.', true);
+    try { await ocupado(e.currentTarget, () => api('plano_conta_salvar', d)); } catch { return; }
+    m.fechar(); toast('Conta salva.'); recarregar();
+  };
+}
+function modalCentro(c) {
+  const novo = !c;
+  const m = abrirModal({ titulo: novo ? 'Novo centro de custo' : 'Editar centro de custo', corpo: `
+    <label class="campo">Nome *<input type="text" id="cc-nome" maxlength="60" value="${esc(c ? c.nome : '')}"></label>
+    ${novo ? '' : `<label class="check"><input type="checkbox" id="cc-ativo" ${c.ativo ? 'checked' : ''}> Ativo</label>`}`,
+    rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  m.el.querySelector('[data-s]').onclick = async e => {
+    const d = { id: c ? c.id : '', nome: $('#cc-nome', m.el).value.trim() };
+    if (!novo) d.ativo = $('#cc-ativo', m.el).checked;
+    if (!d.nome) return toast('Informe o nome.', true);
+    try { await ocupado(e.currentTarget, () => api('centro_custo_salvar', d)); } catch { return; }
+    m.fechar(); toast('Centro de custo salvo.'); recarregar();
+  };
+}
+
+// aba "Regras": quem vai para qual conta (CPF/CNPJ nasce no "Classificar"; por nome nasce aqui)
+function regrasTela(el, chips) {
+  const rs = S.plano.regras;
+  el.innerHTML = `
+    <div class="painel filtros">${chips}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn prim" id="rg-nova">Nova regra por nome</button></div>
+      ${blocoExp('rg-como', 'Como funciona', '<p class="small muted" style="margin:0">A regra por CPF/CNPJ nasce na aba "Classificar", marcando "Sempre que for este CPF/CNPJ". A regra por nome serve para quem muda de CPF/CNPJ ou não tem (ex.: um trecho como "receita federal"). Se duas regras servem, vale a do CPF/CNPJ; entre nomes, o trecho mais longo. Mudar ou desativar uma regra muda também os meses passados (menos o que foi classificado à mão).</p>', false, 'leve')}
+      ${!rs.length ? '<div class="vazio">Nenhuma regra.</div>' : `
+      <div class="tabela-wrap"><table>
+        <thead><tr><th>Quem</th><th>Entrada/saída</th><th>Conta</th><th>Fornecedor</th><th></th></tr></thead>
+        <tbody>${rs.map(x => `<tr${x.ativo ? '' : ' style="opacity:.55"'}>
+          <td>${esc(x.descricao || x.valor)}<div class="small muted">${x.tipo === 'documento' ? 'CPF/CNPJ ' + esc(x.valor.length === 14 ? fmtDoc(x.valor) : x.valor) : 'Nome com "' + esc(x.valor) + '"'}${x.ativo ? '' : ' · desativada'}</div></td>
+          <td>${x.operacao === 'C' ? 'Entrada' : x.operacao === 'D' ? 'Saída' : 'As duas'}</td>
+          <td>${esc(nomeConta(x.conta_id))}${x.centro_id ? `<div class="small muted">${esc(nomeCentro(x.centro_id))}</div>` : ''}</td>
+          <td>${esc(x.fornecedor || '—')}</td>
+          <td class="dir"><button class="btn link peq" data-rg="${esc(x.id)}">Editar</button></td></tr>`).join('')}</tbody></table></div>`}
+    </div>`;
+  $('#rg-nova').onclick = () => modalRegra();
+  $$('[data-rg]').forEach(b => b.onclick = () => modalRegra(rs.find(x => x.id === b.dataset.rg)));
+}
+function modalRegra(x) {
+  const novo = !x; x = x || { ativo: true, operacao: 'D' };
+  const m = abrirModal({ titulo: novo ? 'Nova regra por nome' : 'Editar regra', corpo: `
+    ${novo ? `<label class="campo">Trecho do nome *<input type="text" id="rg-valor" maxlength="80" placeholder="Ex.: receita federal"></label>
+      <label class="campo">Vale para<select id="rg-op"><option value="D">Saídas</option><option value="C">Entradas</option><option value="">As duas</option></select></label>`
+      : `<p class="small" style="margin:0 0 12px"><b>${esc(x.descricao || x.valor)}</b> · ${x.tipo === 'documento' ? 'CPF/CNPJ' : 'nome'}</p>`}
+    <label class="campo">Conta *<select id="rg-conta"><option value="">Escolha…</option>${optsContas(x.conta_id, x.operacao === 'C' ? 'entrada' : x.operacao === 'D' ? 'saida' : 'ambos')}</select></label>
+    <label class="campo">Centro de custo<select id="rg-centro">${optsCentros(x.centro_id, 'O da conta')}</select></label>
+    <label class="campo">Fornecedor do cadastro<select id="rg-forn"><option value="">Nenhum</option>${S.plano.fornecedores.map(f => `<option value="${esc(f.id)}" ${f.id === x.fornecedor_id ? 'selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></label>
+    <label class="campo">Descrição<input type="text" id="rg-desc" maxlength="120" value="${esc(x.descricao || '')}"></label>
+    ${novo ? '' : `<label class="check"><input type="checkbox" id="rg-ativo" ${x.ativo ? 'checked' : ''}> Ativa</label>`}`,
+    rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  if (novo) $('#rg-op', m.el).onchange = e => {
+    const nat = e.target.value === 'C' ? 'entrada' : e.target.value === 'D' ? 'saida' : 'ambos';
+    $('#rg-conta', m.el).innerHTML = '<option value="">Escolha…</option>' + optsContas('', nat);
+  };
+  m.el.querySelector('[data-s]').onclick = async e => {
+    const d = { id: x.id || '', conta_id: $('#rg-conta', m.el).value, centro_id: $('#rg-centro', m.el).value,
+                fornecedor_id: $('#rg-forn', m.el).value, descricao: $('#rg-desc', m.el).value.trim() };
+    if (novo) { d.valor = $('#rg-valor', m.el).value.trim(); d.operacao = $('#rg-op', m.el).value; }
+    else d.ativo = $('#rg-ativo', m.el).checked;
+    if (!d.conta_id) return toast('Escolha a conta.', true);
+    try { await ocupado(e.currentTarget, () => api('regra_classif_salvar', d)); } catch { return; }
+    m.fechar(); toast('Regra salva.'); recarregar();
+  };
+}

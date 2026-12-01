@@ -96,7 +96,7 @@ async function api(acao, dados = {}, silencioso = false, semBarra = false) {
       if (j && j.codigo) err.codigo = j.codigo;
       throw err;
     }
-    if (!/^(login|sessao|base|resumo|listar_|obter_|buscar_|artes_pagamentos|arte_arquivo|comprovante_arquivo|calcular_preco|conferir_produto|verificar_documento|ncm_consultar|fornecedor_senha|orc_publico|prova_publica$|prova_publica_imagem|previa_cancelamento|gabaritos$|gabarito_historico$|gabarito_drive$|tarefas$|tarefa_salvar$|item_arte_previa$|banco_movimentos$|inter_boleto_pdf$)/.test(acao) && acao !== 'cadastro_publico' && !(acao === 'feriados' && !dados.salvar && !dados.excluir)) marcarTelasDesatualizadas();
+    if (!/^(login|sessao|base|resumo|listar_|obter_|buscar_|artes_pagamentos|arte_arquivo|comprovante_arquivo|calcular_preco|conferir_produto|verificar_documento|ncm_consultar|fornecedor_senha|orc_publico|prova_publica$|prova_publica_imagem|previa_cancelamento|gabaritos$|gabarito_historico$|gabarito_drive$|tarefas$|tarefa_salvar$|item_arte_previa$|banco_movimentos$|inter_boleto_pdf$|plano_contas$|classificar_lista$|resultado_mes$)/.test(acao) && acao !== 'cadastro_publico' && !(acao === 'feriados' && !dados.salvar && !dados.excluir)) marcarTelasDesatualizadas();
     return j;
   } catch (e) {
     if (!silencioso) toast(e.message === 'Failed to fetch' ? 'Sem conexão com o servidor.' : e.message, true);
@@ -315,6 +315,7 @@ function itensMenu() {
   if (pode('ve_financeiro') || pode('cria_pedidos')) m.push(['Financeiro']);
   if (pode('ve_financeiro')) m.push(['#/financeiro', 'Contas a receber']);
   if (pode('edita_financeiro')) m.push(['#/conciliacao', 'Conciliação']);
+  if (pode('edita_financeiro')) m.push(['#/resultado', 'Resultado e contas']);
   if (pode('ve_todas_comissoes') || pode('cria_pedidos')) m.push(['#/comissoes', 'Comissões']);
   m.push(['Cadastros']);
   m.push(['#/clientes', 'Clientes']);
