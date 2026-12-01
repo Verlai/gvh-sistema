@@ -732,6 +732,11 @@ const optsContas = (sel, natureza) => GRUPOS_CONTA.map(([g, n]) => {
   const cs = S.plano.contas.filter(c => c.grupo === g && (c.ativo || c.id === Number(sel)) && (!natureza || c.natureza === 'ambos' || c.natureza === natureza));
   return cs.length ? `<optgroup label="${esc(n)}">${cs.map(c => `<option value="${c.id}" ${c.id === Number(sel) ? 'selected' : ''}>${esc(c.codigo + ' · ' + c.nome)}</option>`).join('')}</optgroup>` : '';
 }).join('');
+// entrada: contas de entrada + "Estorno de despesa" (dinheiro de um gasto que voltou fica na conta do gasto)
+const optsEntrada = sel => optsContas(sel, 'entrada') + `<optgroup label="Estorno de despesa (devolve um gasto)">${
+  S.plano.contas.filter(c => c.natureza === 'saida' && (c.ativo || c.id === Number(sel)))
+    .map(c => `<option value="${c.id}" ${c.id === Number(sel) ? 'selected' : ''}>${esc(c.codigo + ' · ' + c.nome)} (estorno)</option>`).join('')}</optgroup>`;
+const eEstorno = m => m.operacao === 'C' && ((S.plano?.contas || []).find(c => c.id === Number(m.conta_id)) || {}).natureza === 'saida';
 const optsCentros = (sel, vazio) => `<option value="">${esc(vazio)}</option>` + S.plano.centros.filter(c => c.ativo || c.id === Number(sel))
   .map(c => `<option value="${c.id}" ${c.id === Number(sel) ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
 const valorRes = v => { const n = Number(v) || 0; return `<span class="num" style="white-space:nowrap;color:var(${n < 0 ? '--vermelho' : n > 0 ? '--verde' : '--texto-3'})">${n < 0 ? '− ' : ''}${brl(Math.abs(n))}</span>`; };
@@ -815,7 +820,7 @@ async function filaClassificar(el, chips) {
         <label class="campo">De<input type="date" id="cl-de" value="${esc(g.de)}"></label>
         <label class="campo">Até<input type="date" id="cl-ate" value="${esc(g.ate)}"></label>
       </div>
-      ${blocoExp('cl-como', 'Como funciona', '<p class="small muted" style="margin:0">Sem datas, mostra os últimos 60 dias. "Sem conta" são os movimentos que nenhuma regra pegou. Marque um ou vários e clique em "Classificar". Com "Sempre que for este CPF/CNPJ", o sistema cria uma regra e os próximos pagamentos para a mesma pessoa ou empresa entram sozinhos (os antigos também). Pix pequeno para pessoa física chega com a sugestão "Entregas" (motoboy): confira e use "Aceitar sugestão". A classificação à mão vale acima de qualquer regra.</p>', false, 'leve')}
+      ${blocoExp('cl-como', 'Como funciona', '<p class="small muted" style="margin:0">Sem datas, mostra os últimos 60 dias. "Sem conta" são os movimentos que nenhuma regra pegou. Marque um ou vários e clique em "Classificar". Com "Sempre que for este CPF/CNPJ", o sistema cria uma regra e os próximos pagamentos para a mesma pessoa ou empresa entram sozinhos (os antigos também). Pix pequeno para pessoa física chega com a sugestão "Entregas" (motoboy): confira e use "Aceitar sugestão". Dinheiro de um gasto que voltou (Uber que não entregou, fornecedor que devolveu) é <b>estorno</b>: classifique na conta do gasto, que diminui no resultado. A devolução de um Pix enviado a quem tem regra de saída vai sozinha para a conta dessa regra; um Pix comum de quem só recebe da GVH chega como "Parece estorno". A classificação à mão vale acima de qualquer regra.</p>', false, 'leve')}
       ${!mov.length ? `<div class="vazio">${pend ? 'Nada para classificar. Tudo em dia.' : 'Nenhum movimento neste filtro.'}</div>` : `
       <div class="tabela-wrap"><table>
         <thead><tr><th><input type="checkbox" id="cl-todos" aria-label="Selecionar todos"></th><th>Data</th><th>De / para</th><th>Conta</th><th class="dir">Valor</th><th></th></tr></thead>
@@ -823,8 +828,8 @@ async function filaClassificar(el, chips) {
           <td><input type="checkbox" class="sel-cl" value="${esc(m.id)}"></td>
           <td class="num">${data(m.data)}</td>
           <td>${esc(m.nome || m.titulo || '—')}<div class="small muted">${esc([m.pessoa === 'PF' ? 'Pessoa física' : m.pessoa === 'PJ' ? fmtDoc(m.documento) : '', TIPOS_MOV[m.tipo] || m.tipo, m.descricao_pix].filter(Boolean).join(' · '))}</div></td>
-          <td>${m.conta_id ? `${esc(nomeConta(m.conta_id))}<div class="small muted">${esc(ORIGEM_CLASSIF[m.origem] || '')}${m.centro_id ? ' · ' + esc(nomeCentro(m.centro_id)) : ''}${Number(m.juros) ? ' · juros ' + brl(m.juros) : ''}</div>`
-              : m.sugestao_conta_id ? badge('Sugestão: ' + nomeConta(m.sugestao_conta_id), 'b-azul') : badge('Sem conta', 'b-ambar')}</td>
+          <td>${m.conta_id ? `${esc(nomeConta(m.conta_id))}<div class="small muted">${eEstorno(m) ? 'estorno · ' : ''}${esc(ORIGEM_CLASSIF[m.origem] || '')}${m.centro_id ? ' · ' + esc(nomeCentro(m.centro_id)) : ''}${Number(m.juros) ? ' · juros ' + brl(m.juros) : ''}</div>`
+              : m.sugestao_conta_id ? badge((m.operacao === 'C' ? 'Parece estorno: ' : 'Sugestão: ') + nomeConta(m.sugestao_conta_id), 'b-azul') : badge('Sem conta', 'b-ambar')}</td>
           <td class="dir num" style="color:var(${m.operacao === 'C' ? '--verde' : '--vermelho'})">${m.operacao === 'D' ? '− ' : ''}${brl(m.valor)}</td>
           <td class="dir"><button class="btn link peq" data-cl="${esc(m.id)}">${m.conta_id ? 'Mudar' : 'Classificar'}</button></td>
         </tr>`).join('')}</tbody></table></div>
@@ -873,7 +878,8 @@ function modalClassificar(ids) {
     <p class="small" style="margin:0 0 12px">${um ? `<b>${esc(um.nome || um.titulo || '—')}</b> · ${data(um.data)} · ${um.operacao === 'D' ? 'saída' : 'entrada'} de <b>${brl(um.valor)}</b>`
       : `${movs.length} movimentos · <b>${brl(soma)}</b>`}</p>
     ${!natureza ? '<p class="small" style="color:var(--vermelho);margin:0 0 10px">Há entradas e saídas juntas: só aparecem as contas que servem para as duas.</p>' : ''}
-    <label class="campo">Conta *<select id="mc-conta"><option value="">Escolha…</option>${optsContas(sel, natureza || 'ambos')}</select></label>
+    <label class="campo">Conta *<select id="mc-conta"><option value="">Escolha…</option>${natureza === 'entrada' ? optsEntrada(sel) : optsContas(sel, natureza || 'ambos')}</select></label>
+    ${natureza === 'entrada' ? '<p class="small muted" style="margin:-4px 0 8px">Dinheiro de um gasto que voltou (Uber que não entregou, fornecedor que devolveu): escolha a conta do gasto, em "Estorno de despesa". Ela diminui esse gasto no resultado.</p>' : ''}
     <label class="campo">Centro de custo<select id="mc-centro">${optsCentros(um && um.origem === 'manual' ? um.centro_id : '', 'O da conta')}</select></label>
     <label class="check" style="white-space:normal;margin-top:8px"><input type="checkbox" id="mc-regra" ${semDoc ? 'disabled' : ''}>
       Sempre que for ${movs.length > 1 ? 'estes CPFs/CNPJs' : 'este CPF/CNPJ'} (cria uma regra; vale também para os movimentos antigos)</label>
@@ -994,7 +1000,7 @@ function modalRegra(x) {
     ${novo ? `<label class="campo">Trecho do nome *<input type="text" id="rg-valor" maxlength="80" placeholder="Ex.: receita federal"></label>
       <label class="campo">Vale para<select id="rg-op"><option value="D">Saídas</option><option value="C">Entradas</option><option value="">As duas</option></select></label>`
       : `<p class="small" style="margin:0 0 12px"><b>${esc(x.descricao || x.valor)}</b> · ${x.tipo === 'documento' ? 'CPF/CNPJ' : 'nome'}</p>`}
-    <label class="campo">Conta *<select id="rg-conta"><option value="">Escolha…</option>${optsContas(x.conta_id, x.operacao === 'C' ? 'entrada' : x.operacao === 'D' ? 'saida' : 'ambos')}</select></label>
+    <label class="campo">Conta *<select id="rg-conta"><option value="">Escolha…</option>${x.operacao === 'C' ? optsEntrada(x.conta_id) : optsContas(x.conta_id, x.operacao === 'D' ? 'saida' : 'ambos')}</select></label>
     <label class="campo">Centro de custo<select id="rg-centro">${optsCentros(x.centro_id, 'O da conta')}</select></label>
     <label class="campo">Fornecedor do cadastro<select id="rg-forn"><option value="">Nenhum</option>${S.plano.fornecedores.map(f => `<option value="${esc(f.id)}" ${f.id === x.fornecedor_id ? 'selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></label>
     <label class="campo">Descrição<input type="text" id="rg-desc" maxlength="120" value="${esc(x.descricao || '')}"></label>
@@ -1003,7 +1009,7 @@ function modalRegra(x) {
   m.el.querySelector('[data-v]').onclick = m.fechar;
   if (novo) $('#rg-op', m.el).onchange = e => {
     const nat = e.target.value === 'C' ? 'entrada' : e.target.value === 'D' ? 'saida' : 'ambos';
-    $('#rg-conta', m.el).innerHTML = '<option value="">Escolha…</option>' + optsContas('', nat);
+    $('#rg-conta', m.el).innerHTML = '<option value="">Escolha…</option>' + (nat === 'entrada' ? optsEntrada('') : optsContas('', nat));
   };
   m.el.querySelector('[data-s]').onclick = async e => {
     const d = { id: x.id || '', conta_id: $('#rg-conta', m.el).value, centro_id: $('#rg-centro', m.el).value,
