@@ -22,6 +22,38 @@ const optsEntrada = sel => optsContas(sel, 'entrada') + `<optgroup label="Estorn
   S.plano.contas.filter(c => c.natureza === 'saida' && (c.ativo || c.id === Number(sel)))
     .map(c => `<option value="${c.id}" ${c.id === Number(sel) ? 'selected' : ''}>${esc(c.codigo + ' · ' + c.nome)} (estorno)</option>`).join('')}</optgroup>`;
 const eEstorno = m => m.operacao === 'C' && ((S.plano?.contas || []).find(c => c.id === Number(m.conta_id)) || {}).natureza === 'saida';
+// Conta do plano com busca (Parte 1C, 02/12): caixa de texto que completa "47 · Contador" (digitar o número ou parte do nome).
+// listaContasBusca(natureza, comEstorno) → [{id, rot}]; campoContaBusca(id, sel, lista, rotulo) → HTML;
+// valorContaBusca(input) → id da conta, '' (vazio) ou null (texto que não é conta da lista).
+const rotuloConta = c => `${c.codigo} · ${c.nome}`;
+function listaContasBusca(natureza, comEstorno, sel) {
+  const vale = c => (c.ativo || c.id === Number(sel)) && (!natureza || c.natureza === 'ambos' || c.natureza === natureza);
+  const l = S.plano.contas.filter(vale).sort((a, b) => a.codigo - b.codigo).map(c => ({ id: c.id, rot: rotuloConta(c), grupo: NOME_GRUPO[c.grupo] || '' }));
+  if (comEstorno) S.plano.contas.filter(c => c.natureza === 'saida' && (c.ativo || c.id === Number(sel))).sort((a, b) => a.codigo - b.codigo)
+    .forEach(c => l.push({ id: c.id, rot: rotuloConta(c) + ' (estorno)', grupo: 'Estorno de despesa' }));
+  return l;
+}
+const opcoesContaBusca = lista => lista.map(x => `<option value="${esc(x.rot)}" label="${esc(x.grupo)}"></option>`).join('');
+function campoContaBusca(id, sel, lista, rotulo = 'Conta do plano') {
+  const atual = lista.find(x => x.id === Number(sel));
+  return `<label class="campo" style="flex:2">${esc(rotulo)}<input type="text" id="${id}" list="${id}-l" autocomplete="off" value="${esc(atual ? atual.rot : '')}" placeholder="Digite o número ou parte do nome">
+    <datalist id="${id}-l">${opcoesContaBusca(lista)}</datalist></label>`;
+}
+// guarda a lista no campo (chamar depois de pôr o HTML na tela) e troca a lista quando preciso
+function prepararContaBusca(input, lista) {
+  input._lista = lista;
+  const dl = document.getElementById(input.getAttribute('list')); if (dl) dl.innerHTML = opcoesContaBusca(lista);
+  input.onchange = () => { const id = valorContaBusca(input); if (id) input.value = input._lista.find(x => x.id === Number(id)).rot; };
+}
+function valorContaBusca(input) {
+  const lista = input._lista || [], t = input.value.trim();
+  if (!t) return '';
+  const exata = lista.find(x => x.rot === t); if (exata) return String(exata.id);
+  const n = fn => String(fn).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const cod = t.match(/^(\d+)\s*$/);
+  const achou = cod ? lista.filter(x => x.rot.startsWith(cod[1] + ' ·')) : lista.filter(x => n(x.rot).includes(n(t)));
+  return achou.length === 1 ? String(achou[0].id) : null;
+}
 const optsCentros = (sel, vazio) => `<option value="">${esc(vazio)}</option>` + S.plano.centros.filter(c => c.ativo || c.id === Number(sel))
   .map(c => `<option value="${c.id}" ${c.id === Number(sel) ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
 const valorRes = v => { const n = Number(v) || 0; return `<span class="num" style="white-space:nowrap;color:var(${n < 0 ? '--vermelho' : n > 0 ? '--verde' : '--texto-3'})">${n < 0 ? '− ' : ''}${brl(Math.abs(n))}</span>`; };
@@ -188,7 +220,7 @@ function modalClassificar(ids) {
     <p class="small" style="margin:0 0 12px">${um ? `<b>${esc(um.nome || um.titulo || '—')}</b> · ${data(um.data)} · ${um.operacao === 'D' ? 'saída' : 'entrada'} de <b>${brl(um.valor)}</b>`
       : `${movs.length} movimentos · <b>${brl(soma)}</b>`}</p>
     ${!natureza ? '<p class="small" style="color:var(--vermelho);margin:0 0 10px">Há entradas e saídas juntas: só aparecem as contas que servem para as duas.</p>' : ''}
-    <label class="campo">Conta *<select id="mc-conta"><option value="">Escolha…</option>${natureza === 'entrada' ? optsEntrada(sel) : optsContas(sel, natureza || 'ambos')}</select></label>
+    ${campoContaBusca('mc-conta', sel, listaContasBusca(natureza || 'ambos', natureza === 'entrada', sel), 'Conta *')}
     ${natureza === 'entrada' ? '<p class="small muted" style="margin:-4px 0 8px">Dinheiro de um gasto que voltou (Uber que não entregou, fornecedor que devolveu): escolha a conta do gasto, em "Estorno de despesa". Ela diminui esse gasto no resultado.</p>' : ''}
     <label class="campo">Centro de custo<select id="mc-centro">${optsCentros(um && um.origem === 'manual' ? um.centro_id : '', 'O da conta')}</select></label>
     <label class="check" style="white-space:normal;margin-top:8px"><input type="checkbox" id="mc-regra" ${semDoc ? 'disabled' : ''}>
@@ -198,14 +230,16 @@ function modalClassificar(ids) {
     rodape: `<button class="btn" data-v>Voltar</button>${manual ? '<button class="btn" data-des>Desfazer à mão</button>' : ''}<button class="btn prim" data-s>Salvar</button>` });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   const regra = $('#mc-regra', m.el), conta = $('#mc-conta', m.el);
+  prepararContaBusca(conta, listaContasBusca(natureza || 'ambos', natureza === 'entrada', sel));
   const des = m.el.querySelector('[data-des]');
   if (des) des.onclick = async () => {
     try { await ocupado(des, () => api('movimento_classificar', { ids, conta_id: null })); } catch { return; }
     m.fechar(); toast('Classificação à mão desfeita: vale a regra ou o automático.'); recarregar();
   };
   m.el.querySelector('[data-s]').onclick = async e => {
-    if (!conta.value) return toast('Escolha a conta.', true);
-    const d = { ids, conta_id: conta.value, centro_id: $('#mc-centro', m.el).value, regra: regra.checked, fornecedor_id: $('#mc-forn', m.el).value };
+    const contaId = valorContaBusca(conta);
+    if (!contaId) return toast(contaId === null ? 'Escolha uma conta da lista (digite o número ou parte do nome).' : 'Escolha a conta.', true);
+    const d = { ids, conta_id: contaId, centro_id: $('#mc-centro', m.el).value, regra: regra.checked, fornecedor_id: $('#mc-forn', m.el).value };
     let x; try { x = await ocupado(e.currentTarget, () => api('movimento_classificar', d)); } catch { return; }
     m.fechar(); toast(d.regra ? `Regra salva (${x.regras}). Os movimentos desta pessoa ou empresa entram sozinhos nesta conta.` : `${x.alterados} movimento(s) classificado(s).`); recarregar();
   };
@@ -302,25 +336,29 @@ function regrasTela(el, chips) {
   $('#rg-nova').onclick = () => modalRegra();
   $$('[data-rg]').forEach(b => b.onclick = () => modalRegra(rs.find(x => x.id === b.dataset.rg)));
 }
+// lista de contas da regra conforme vale para entradas (C, com estorno), saídas (D) ou as duas
+const listaRegra = (op, sel) => op === 'C' ? listaContasBusca('entrada', true, sel) : listaContasBusca(op === 'D' ? 'saida' : 'ambos', false, sel);
 function modalRegra(x) {
   const novo = !x; x = x || { ativo: true, operacao: 'D' };
   const m = abrirModal({ titulo: novo ? 'Nova regra por nome' : 'Editar regra', corpo: `
     ${novo ? `<label class="campo">Trecho do nome *<input type="text" id="rg-valor" maxlength="80" placeholder="Ex.: receita federal"></label>
       <label class="campo">Vale para<select id="rg-op"><option value="D">Saídas</option><option value="C">Entradas</option><option value="">As duas</option></select></label>`
       : `<p class="small" style="margin:0 0 12px"><b>${esc(x.descricao || x.valor)}</b> · ${x.tipo === 'documento' ? 'CPF/CNPJ' : 'nome'}</p>`}
-    <label class="campo">Conta *<select id="rg-conta"><option value="">Escolha…</option>${x.operacao === 'C' ? optsEntrada(x.conta_id) : optsContas(x.conta_id, x.operacao === 'D' ? 'saida' : 'ambos')}</select></label>
+    ${campoContaBusca('rg-conta', x.conta_id, listaRegra(x.operacao, x.conta_id), 'Conta *')}
     <label class="campo">Centro de custo<select id="rg-centro">${optsCentros(x.centro_id, 'O da conta')}</select></label>
     <label class="campo">Fornecedor do cadastro<select id="rg-forn"><option value="">Nenhum</option>${S.plano.fornecedores.map(f => `<option value="${esc(f.id)}" ${f.id === x.fornecedor_id ? 'selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></label>
     <label class="campo">Descrição<input type="text" id="rg-desc" maxlength="120" value="${esc(x.descricao || '')}"></label>
     ${novo ? '' : `<label class="check"><input type="checkbox" id="rg-ativo" ${x.ativo ? 'checked' : ''}> Ativa</label>`}`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
   m.el.querySelector('[data-v]').onclick = m.fechar;
+  prepararContaBusca($('#rg-conta', m.el), listaRegra(x.operacao, x.conta_id));
   if (novo) $('#rg-op', m.el).onchange = e => {
-    const nat = e.target.value === 'C' ? 'entrada' : e.target.value === 'D' ? 'saida' : 'ambos';
-    $('#rg-conta', m.el).innerHTML = '<option value="">Escolha…</option>' + (nat === 'entrada' ? optsEntrada('') : optsContas('', nat));
+    const c = $('#rg-conta', m.el); c.value = ''; prepararContaBusca(c, listaRegra(e.target.value || null));
   };
   m.el.querySelector('[data-s]').onclick = async e => {
-    const d = { id: x.id || '', conta_id: $('#rg-conta', m.el).value, centro_id: $('#rg-centro', m.el).value,
+    const contaId = valorContaBusca($('#rg-conta', m.el));
+    if (contaId === null) return toast('Escolha uma conta da lista (digite o número ou parte do nome).', true);
+    const d = { id: x.id || '', conta_id: contaId, centro_id: $('#rg-centro', m.el).value,
                 fornecedor_id: $('#rg-forn', m.el).value, descricao: $('#rg-desc', m.el).value.trim() };
     if (novo) { d.valor = $('#rg-valor', m.el).value.trim(); d.operacao = $('#rg-op', m.el).value; }
     else d.ativo = $('#rg-ativo', m.el).checked;

@@ -4,8 +4,9 @@
    o mesmo código de barras. A saída paga entra na conta do plano escolhida aqui (sem passar pelo "Classificar").
    Só quem edita o financeiro (Diretor, Financeiro, Administrador). */
 const GRUPOS_CP = [
-  ['vencida', 'Vencidas'], ['hoje', 'Vencem hoje'], ['semana', 'Próximos 7 dias'], ['depois', 'Depois'], ['prevista', 'Aguardando boleto']];
-const SITUACAO_CP = { prevista: ['Aguardando boleto', 'b-cinza'], a_conferir: ['A conferir', 'b-azul'], a_pagar: ['A pagar', 'b-ambar'],
+  ['vencida', 'Vencidas'], ['hoje', 'Vencem hoje'], ['semana', 'Próximos 7 dias'], ['depois', 'Depois'], ['prevista', 'Previstas (valor a confirmar)']];
+const FORMAS_CP = { boleto: 'Boleto', pix: 'Pix', transferencia: 'Transferência', cartao: 'Cartão', debito_automatico: 'Débito automático', dinheiro: 'Dinheiro', outro: 'Outro' };
+const SITUACAO_CP = { prevista: ['Prevista (valor a confirmar)', 'b-cinza'], a_conferir: ['A conferir', 'b-azul'], a_pagar: ['A pagar', 'b-ambar'],
                       paga: ['Paga', 'b-verde'], cancelada: ['Cancelada', 'b-cinza'] };
 const soDigitos = v => String(v || '').replace(/\D/g, '');
 // linha digitável em blocos, para ler e conferir com o papel
@@ -63,8 +64,9 @@ rota('contas-pagar', async (_p, el) => {
       ${rodapeLista('cp', contas.length, r.total, 'conta(s)')}
       ${blocoExp('cp-como', 'Como funciona', `<p class="small muted" style="margin:0">Cole a linha digitável do boleto: o sistema confere os números e preenche o valor e o vencimento.
         Quando o pagamento aparece no extrato do Inter com o mesmo código de barras, a conta vira <b>paga</b> sozinha e a saída já entra na conta do plano escolhida (não vai para "Classificar").
-        Conta sem boleto ainda (aluguel, contador…) entra como <b>prevista</b>, com o valor aproximado; quando o boleto chega, é só lançar: ele entra no lugar da prevista do mesmo beneficiário (até 20 dias de diferença no vencimento).
-        Marcando "Repete todo mês", ao pagar nasce a prevista do mês seguinte. Conta paga por Pix ou fora do Inter: use "Marcar como paga" e, se quiser, escolha a saída do extrato.
+        Conta paga por Pix, transferência ou débito automático também vira paga sozinha quando o extrato traz uma saída para o <b>mesmo CPF/CNPJ</b> de quem recebe, com o <b>mesmo valor</b> e até 5 dias do vencimento (por isso vale preencher o CPF/CNPJ).
+        Conta cujo valor ainda não se sabe (luz, comissão…) entra como <b>prevista</b>, com o valor aproximado; quando o valor certo chega, é só lançar: ele entra no lugar da prevista do mesmo beneficiário (até 20 dias de diferença no vencimento).
+        Marcando "Repete todo mês", ao pagar nasce a prevista do mês seguinte. Conta paga de outro jeito: use "Marcar como paga" e, se quiser, escolha a saída do extrato.
         Nada é apagado: cancelar guarda o motivo.</p>`, false, 'leve')}
     </div>`;
   $('#cp-nova').onclick = () => modalContaPagar();
@@ -74,6 +76,7 @@ rota('contas-pagar', async (_p, el) => {
   const mes = $('#cp-mes'); if (mes) mes.onchange = e => { if (e.target.value) { f.mes = e.target.value; zerarLista('cp'); recarregar(); } };
   $$('[data-cp-ver]').forEach(b => b.onclick = () => verContaPagar(b.dataset.cpVer));
   $$('[data-cp-copiar]').forEach(b => b.onclick = async () => { const c = S.cpContas[b.dataset.cpCopiar]; if (c && await copiarTexto(c.linha_digitavel)) toast('Linha digitável copiada.'); });
+  $$('[data-cp-chave]').forEach(b => b.onclick = async () => { const c = S.cpContas[b.dataset.cpChave]; if (c && await copiarTexto(c.chave_pix)) toast('Chave Pix copiada.'); });
   $$('[data-cp-pagar]').forEach(b => b.onclick = () => modalBaixarContaPagar(S.cpContas[b.dataset.cpPagar]));
 });
 
@@ -83,11 +86,12 @@ function tabelaContasPagar(cs, previstas) {
     <tbody>${cs.map(c => `<tr>
       <td class="num">${data(c.vencimento)}</td>
       <td><b>${esc(c.beneficiario)}</b>${c.recorrente ? ' ' + badge('Mensal', 'b-azul') : ''}${c.situacao === 'a_conferir' ? ' ' + badge('A conferir', 'b-azul') : ''}
-        ${c.descricao ? `<div class="small muted">${esc(c.descricao)}</div>` : ''}</td>
+        <div class="small muted">${esc([FORMAS_CP[c.forma] || '', c.descricao].filter(Boolean).join(' · '))}</div></td>
       <td class="small">${c.conta_id ? esc(nomeConta(c.conta_id)) : '<span class="muted">sem conta</span>'}</td>
       <td class="dir num">${brl(c.valor)}</td>
       <td class="dir" style="white-space:nowrap">
         ${c.linha_digitavel ? `<button class="btn link peq" data-cp-copiar="${esc(c.id)}" title="Copiar a linha digitável">Copiar linha</button>` : ''}
+        ${c.forma === 'pix' && c.chave_pix ? `<button class="btn link peq" data-cp-chave="${esc(c.id)}" title="Copiar a chave Pix">Copiar chave</button>` : ''}
         ${linkBoleto(c) ? `<a class="btn link peq" href="${esc(linkBoleto(c))}" target="_blank" rel="noopener">Boleto</a>` : ''}
         <button class="btn link peq" data-cp-pagar="${esc(c.id)}">Paga</button>
         <button class="btn link peq" data-cp-ver="${esc(c.id)}">Ver</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -103,6 +107,8 @@ function verContaPagar(id) {
     <table><tbody>
       ${linha('Valor', `<b class="num">${brl(c.valor)}</b>${c.situacao === 'prevista' ? ' <span class="small muted">(aproximado)</span>' : ''}`)}
       ${linha('Vencimento', esc(data(c.vencimento)))}
+      ${linha('Forma', esc(FORMAS_CP[c.forma] || ''))}
+      ${linha('Chave Pix', c.chave_pix ? `<span style="word-break:break-all">${esc(c.chave_pix)}</span> <button class="btn link peq" data-chave>Copiar</button>` : '')}
       ${linha('Descrição', esc(c.descricao || ''))}
       ${linha('Conta do plano', c.conta_id ? esc(nomeConta(c.conta_id)) + (c.centro_id ? ` · ${esc(nomeCentro(c.centro_id))}` : '') : '<span class="muted">sem conta (a saída vai para "Classificar")</span>')}
       ${linha('Linha digitável', c.linha_digitavel ? `<span class="num" style="word-break:break-all">${esc(fmtLinha(c.linha_digitavel))}</span>` : '')}
@@ -124,6 +130,7 @@ function verContaPagar(id) {
   const q = s => m.el.querySelector(s);
   q('[data-v]').onclick = m.fechar;
   q('[data-ben]').onclick = () => { m.fechar(); modalBeneficiarioCP(c.beneficiario_id); };
+  if (q('[data-chave]')) q('[data-chave]').onclick = async () => { if (await copiarTexto(c.chave_pix)) toast('Chave Pix copiada.'); };
   if (q('[data-senha]')) q('[data-senha]').onclick = () => verSenhaBoleto(c.beneficiario_id);
   if (q('[data-ed]')) q('[data-ed]').onclick = () => { m.fechar(); modalContaPagar(c); };
   if (q('[data-pg]')) q('[data-pg]').onclick = () => { m.fechar(); modalBaixarContaPagar(c); };
@@ -142,8 +149,10 @@ async function modalContaPagar(c) {
   let bens; try { bens = (await api('cp_beneficiarios')).beneficiarios; } catch { return; }
   if (!S.plano) { try { S.plano = await api('plano_contas'); } catch { return; } }
   const porNome = n => bens.find(b => b.nome.toLowerCase() === String(n || '').trim().toLowerCase());
+  const listaConta = listaContasBusca('saida', false, c.conta_id);
   const m = abrirModal({ titulo: novo ? 'Nova conta a pagar' : 'Editar conta', largo: true, corpo: `
-    <label class="check" style="margin-bottom:8px"><input type="checkbox" id="cpf-prev" ${c.situacao === 'prevista' ? 'checked' : ''}> Ainda não tenho o boleto (previsão)</label>
+    <label class="campo" style="max-width:260px">Forma de pagamento<select id="cpf-forma">${Object.entries(FORMAS_CP).map(([k, n]) => `<option value="${k}" ${k === (c.forma || 'boleto') ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+    <label class="campo hidden" id="cpf-pix-c">Chave Pix<input type="text" id="cpf-pix" maxlength="120" autocomplete="off" value="${esc(c.chave_pix || '')}" placeholder="CPF/CNPJ, e-mail, telefone ou chave aleatória"></label>
     <div id="cpf-linha-c">
       <label class="campo">Linha digitável ou código de barras
         <input type="text" id="cpf-linha" inputmode="numeric" autocomplete="off" placeholder="${c.linha_digitavel ? 'Deixe em branco para manter o boleto atual' : 'Cole aqui os números do boleto'}"></label>
@@ -152,12 +161,14 @@ async function modalContaPagar(c) {
     <label class="campo">Quem recebe *<input type="text" id="cpf-ben" list="cpf-bens" maxlength="120" autocomplete="off" value="${esc(c.beneficiario || '')}" placeholder="Ex.: Contador, Enel, Itaú consórcio">
       <datalist id="cpf-bens">${bens.map(b => `<option value="${esc(b.nome)}"></option>`).join('')}</datalist></label>
     <div id="cpf-ben-info" class="small muted" style="margin:-4px 0 8px"></div>
+    <label class="campo" style="max-width:260px" id="cpf-doc-c">CPF/CNPJ de quem recebe<input type="text" id="cpf-doc" maxlength="18" autocomplete="off" value="${esc(c.documento ? fmtDoc(c.documento) : '')}" placeholder="Para a baixa automática do Pix"></label>
     <div class="linha-form">
       <label class="campo" style="max-width:180px">Valor (R$) *<input type="number" step="0.01" min="0.01" id="cpf-valor" value="${esc(c.valor ?? '')}"></label>
       <label class="campo" style="max-width:200px">Vencimento *<input type="date" id="cpf-venc" value="${esc(c.vencimento || '')}"></label>
     </div>
+    <label class="check" style="margin:-2px 0 10px"><input type="checkbox" id="cpf-prev" ${c.situacao === 'prevista' ? 'checked' : ''}> Valor ainda não confirmado (previsão)</label>
     <div class="linha-form">
-      <label class="campo" style="flex:2">Conta do plano<select id="cpf-conta"><option value="">Escolha…</option>${optsContas(c.conta_id, 'saida')}</select></label>
+      ${campoContaBusca('cpf-conta', c.conta_id, listaConta)}
       <label class="campo">Centro de custo<select id="cpf-centro">${optsCentros(c.centro_id, 'O da conta')}</select></label>
     </div>
     <label class="campo">Descrição<input type="text" id="cpf-desc" maxlength="200" value="${esc(c.descricao || '')}" placeholder="Opcional (ex.: luz de novembro)"></label>
@@ -168,17 +179,26 @@ async function modalContaPagar(c) {
   q('[data-v]').onclick = m.fechar;
   const prev = q('#cpf-prev'), linha = q('#cpf-linha'), info = q('#cpf-info'), ben = q('#cpf-ben'), benInfo = q('#cpf-ben-info');
   const conta = q('#cpf-conta'), centro = q('#cpf-centro'), valor = q('#cpf-valor'), venc = q('#cpf-venc');
+  const forma = q('#cpf-forma'), doc = q('#cpf-doc');
+  prepararContaBusca(conta, listaConta);
   let lido = null;
-  const ajustarPrev = () => { q('#cpf-linha-c').classList.toggle('hidden', prev.checked); };
-  prev.onchange = ajustarPrev; ajustarPrev();
+  // boleto com valor confirmado: linha digitável; Pix: chave
+  const ajustarForma = () => {
+    q('#cpf-linha-c').classList.toggle('hidden', forma.value !== 'boleto' || prev.checked);
+    q('#cpf-pix-c').classList.toggle('hidden', forma.value !== 'pix');
+  };
+  prev.onchange = ajustarForma; forma.onchange = ajustarForma; ajustarForma();
   const aoBen = () => {
     const b = porNome(ben.value);
+    doc.readOnly = !!(b && b.documento);
+    if (b && b.documento) doc.value = fmtDoc(b.documento); else if (b) doc.value = '';
     if (!b) { benInfo.textContent = ben.value.trim() ? 'Novo: será cadastrado ao salvar.' : ''; return; }
-    if (b.conta_id && !conta.value) conta.value = b.conta_id;
+    if (b.conta_id && !conta.value) { const x = listaConta.find(y => y.id === Number(b.conta_id)); if (x) conta.value = x.rot; }
     if (b.centro_id && !centro.value) centro.value = b.centro_id;
-    benInfo.textContent = [Number(b.previstas) ? `Tem ${b.previstas} conta(s) prevista(s): o boleto entra no lugar da prevista mais perto do vencimento.` : '',
+    benInfo.textContent = [Number(b.previstas) ? `Tem ${b.previstas} conta(s) prevista(s): a conta com valor confirmado entra no lugar da prevista mais perto do vencimento.` : '',
                            b.tem_senha ? 'O PDF do boleto tem senha guardada.' : ''].filter(Boolean).join(' ');
   };
+  if (c.beneficiario) aoBen();
   ben.oninput = aoBen; ben.onchange = aoBen;
   let t;
   linha.oninput = () => {
@@ -200,13 +220,15 @@ async function modalContaPagar(c) {
     }, 300);
   };
   q('[data-s]').onclick = async e => {
-    const b = porNome(ben.value);
-    const d = { id: c.id || '', prevista: prev.checked, linha: prev.checked ? '' : soDigitos(linha.value),
-                beneficiario_id: b ? b.id : '', beneficiario_nome: b ? '' : ben.value.trim(),
-                valor: valor.value, vencimento: venc.value, conta_id: conta.value, centro_id: centro.value,
+    const b = porNome(ben.value), contaId = valorContaBusca(conta), boleto = forma.value === 'boleto';
+    if (contaId === null) return toast('Escolha uma conta do plano da lista (digite o número ou parte do nome).', true);
+    const d = { id: c.id || '', forma: forma.value, chave_pix: forma.value === 'pix' ? q('#cpf-pix').value.trim() : '',
+                prevista: prev.checked, linha: prev.checked || !boleto ? '' : soDigitos(linha.value),
+                beneficiario_id: b ? b.id : '', beneficiario_nome: b ? '' : ben.value.trim(), documento: doc.readOnly ? '' : soDoc(doc.value),
+                valor: valor.value, vencimento: venc.value, conta_id: contaId, centro_id: centro.value,
                 descricao: q('#cpf-desc').value.trim(), observacao: q('#cpf-obs').value.trim(), recorrente: q('#cpf-rec').checked };
     if (!b && !d.beneficiario_nome) return toast('Informe quem recebe.', true);
-    if (!prev.checked && !d.linha && !c.linha_digitavel && !await confirmar('Sem a linha digitável o sistema não dá a baixa sozinho pelo extrato (e a conta não pode ir ao Inter). Salvar assim mesmo?', 'Salvar sem linha')) return;
+    if (boleto && !prev.checked && !d.linha && !c.linha_digitavel && !await confirmar('Boleto sem a linha digitável: o sistema não dá a baixa sozinho pelo extrato. Salvar assim mesmo?', 'Salvar sem linha')) return;
     if (!(Number(d.valor) > 0) && !(lido && lido.valor)) return toast('Informe o valor.', true);
     if (!d.vencimento) return toast('Informe o vencimento.', true);
     const btn = e.currentTarget;
@@ -314,14 +336,17 @@ async function modalBeneficiarioCP(id) {
   const m = abrirModal({ titulo: 'Quem recebe', corpo: `
     <label class="campo">Nome *<input type="text" id="cpe-nome" maxlength="120" value="${esc(b.nome)}"></label>
     <label class="campo">CPF/CNPJ<input type="text" id="cpe-doc" maxlength="18" value="${esc(b.documento ? fmtDoc(b.documento) : '')}"></label>
-    <label class="campo">Conta do plano (sugerida ao lançar)<select id="cpe-conta"><option value="">Nenhuma</option>${optsContas(b.conta_id, 'saida')}</select></label>
+    ${campoContaBusca('cpe-conta', b.conta_id, listaContasBusca('saida', false, b.conta_id), 'Conta do plano (sugerida ao lançar)')}
     <label class="campo">Centro de custo<select id="cpe-centro">${optsCentros(b.centro_id, 'O da conta')}</select></label>
     <label class="campo">Senha do PDF do boleto<input type="text" id="cpe-senha" maxlength="60" autocomplete="off" placeholder="${b.tem_senha ? 'Guardada. Digite para trocar' : 'Sem senha'}"></label>
     ${b.tem_senha ? '<label class="check"><input type="checkbox" id="cpe-apagar"> Apagar a senha guardada</label>' : ''}`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
   m.el.querySelector('[data-v]').onclick = m.fechar;
+  prepararContaBusca($('#cpe-conta', m.el), listaContasBusca('saida', false, b.conta_id));
   m.el.querySelector('[data-s]').onclick = async e => {
-    const d = { id, nome: $('#cpe-nome', m.el).value.trim(), documento: $('#cpe-doc', m.el).value, conta_id: $('#cpe-conta', m.el).value, centro_id: $('#cpe-centro', m.el).value };
+    const contaId = valorContaBusca($('#cpe-conta', m.el));
+    if (contaId === null) return toast('Escolha uma conta do plano da lista (digite o número ou parte do nome).', true);
+    const d = { id, nome: $('#cpe-nome', m.el).value.trim(), documento: $('#cpe-doc', m.el).value, conta_id: contaId, centro_id: $('#cpe-centro', m.el).value };
     const senha = $('#cpe-senha', m.el).value, apagar = !!($('#cpe-apagar', m.el) || {}).checked;
     if (apagar) d.senha = ''; else if (senha) d.senha = senha;
     if (!d.nome) return toast('Informe o nome.', true);
