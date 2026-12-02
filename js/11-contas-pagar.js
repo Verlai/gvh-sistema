@@ -20,15 +20,31 @@ const linkBoleto = c => c.arquivo_drive_id && /^[A-Za-z0-9_-]{10,}$/.test(c.arqu
 rota('contas-pagar', async (_p, el) => {
   if (!pode('edita_financeiro')) throw new Error('Seu perfil não acessa o contas a pagar.');
   definirTopoEm(el, 'Contas a pagar', `<button class="btn" onclick="recarregar()">Atualizar</button><button class="btn prim" id="cp-nova">Nova conta</button>`);
-  const f = S.cache.filtroCP || (S.cache.filtroCP = { aba: 'abertas', busca: '', mes: hoje().slice(0, 7) });
+  // filtros combinados (todos valem juntos): busca, período, conta do plano (ou "sem conta") e grupo do plano
+  const f = S.cache.filtroCP || (S.cache.filtroCP = { aba: 'abertas', busca: '', de: '', ate: '', conta_id: '', grupo: '' });
   const [r, plano] = await Promise.all([api('contas_pagar', { ...f, limite: limLista('cp') }), api('plano_contas')]);
   S.plano = plano;
   const contas = r.contas; S.cpContas = Object.fromEntries(contas.map(c => [c.id, c]));
   const abas = [['abertas', 'Em aberto'], ['pagas', 'Pagas'], ['canceladas', 'Canceladas']];
   const chips = `<div class="chips" style="margin-bottom:12px">${abas.map(([k, n]) => `<button class="chip ${f.aba === k ? 'ativo' : ''}" data-aba-cp="${k}">${n}</button>`).join('')}</div>`;
-  const busca = `<div class="linha-form" style="margin-bottom:12px">
-      <label class="campo" style="flex:2">Buscar<input type="search" id="cp-busca" value="${esc(f.busca)}" placeholder="Quem recebe ou descrição"></label>
-      ${f.aba !== 'abertas' ? `<label class="campo" style="max-width:200px">Mês<input type="month" id="cp-mes" value="${esc(f.mes)}"></label>` : ''}</div>`;
+  const listaFiltroConta = [{ id: 'sem', rot: 'Sem conta do plano', grupo: '' }, ...listaContasBusca('saida', false, f.conta_id)];
+  const rotData = { abertas: 'Vencimento', pagas: 'Pago em', canceladas: 'Cancelada em' }[f.aba];
+  const de = f.de || (f.aba !== 'abertas' ? r.de || '' : ''), ate = f.ate || (f.aba !== 'abertas' ? r.ate || '' : '');
+  const ativos = [
+    f.busca && ['busca', `Busca: ${f.busca}`],
+    (f.de || f.ate) && ['periodo', `${rotData}: ${f.de ? data(f.de) : '…'} a ${f.ate ? data(f.ate) : '…'}`],
+    f.conta_id && ['conta_id', `Conta: ${(listaFiltroConta.find(x => String(x.id) === String(f.conta_id)) || {}).rot || '?'}`],
+    f.grupo && ['grupo', `Grupo: ${NOME_GRUPO[f.grupo] || f.grupo}`]].filter(Boolean);
+  const busca = `<div class="linha-form" style="margin-bottom:8px;flex-wrap:wrap">
+      <label class="campo" style="flex:2;min-width:180px">Buscar<input type="search" id="cp-busca" value="${esc(f.busca)}" placeholder="Quem recebe ou descrição"></label>
+      <label class="campo" style="max-width:170px">${esc(rotData)} de<input type="date" id="cp-de" value="${esc(de)}"></label>
+      <label class="campo" style="max-width:170px">até<input type="date" id="cp-ate" value="${esc(ate)}"></label></div>
+    <div class="linha-form" style="margin-bottom:8px;flex-wrap:wrap">
+      ${campoContaBusca('cp-fconta', f.conta_id, listaFiltroConta, 'Conta do plano')}
+      <label class="campo" style="min-width:180px">Grupo do plano<select id="cp-fgrupo"><option value="">Todos</option>${GRUPOS_CONTA.filter(([g]) => g !== 'receita').map(([g, n]) => `<option value="${g}" ${g === f.grupo ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
+    ${ativos.length ? `<div class="chips" style="margin-bottom:12px;align-items:center">${ativos.map(([k, t]) => `<button class="chip ativo" data-tira-filtro="${k}" title="Tirar este filtro">${esc(t)} ×</button>`).join('')}
+      ${ativos.length > 1 ? '<button class="btn link peq" id="cp-limpar">Limpar filtros</button>' : ''}</div>` : '<div style="margin-bottom:12px"></div>'}`;
+  const totalFiltro = ativos.length && r.total ? `<p class="small" style="margin:10px 0 0">No filtro: <b>${esc(r.total)}</b> conta(s) · <b class="num">${brl(r.soma)}</b></p>` : '';
   let corpo;
   if (f.aba === 'abertas') {
     const rs = r.resumo || {};
@@ -45,11 +61,11 @@ rota('contas-pagar', async (_p, el) => {
         <span>${esc(n)} <span class="small muted">· ${cs.length}</span></span><b class="num">${brl(soma)}</b></span>`;
       return blocoExp('cp-g-' + k, resumo, tabelaContasPagar(cs, k === 'prevista'), abrir || ['vencida', 'hoje', 'semana'].includes(k));
     }).join('');
-    corpo = cartoes + busca + (contas.length ? `<div class="lista-exp">${grupos}</div>` : `<div class="vazio">${f.busca ? 'Nenhuma conta neste filtro.' : 'Nenhuma conta em aberto.'}</div>`);
+    corpo = busca + cartoes + (contas.length ? `<div class="lista-exp">${grupos}</div>` : `<div class="vazio">${ativos.length ? 'Nenhuma conta neste filtro.' : 'Nenhuma conta em aberto.'}</div>`) + totalFiltro;
   } else {
     const pagas = f.aba === 'pagas';
-    corpo = busca + (pagas ? `<p class="small" style="margin:0 0 10px">Pagas no mês: <b>${esc(r.pagas_mes.qtd)}</b> conta(s) · <b class="num">${brl(r.pagas_mes.valor)}</b></p>` : '')
-      + (!contas.length ? '<div class="vazio">Nenhuma conta neste mês.</div>' : `<div class="tabela-wrap"><table>
+    corpo = busca + `<p class="small" style="margin:0 0 10px">${pagas ? 'Pagas' : 'Canceladas'} de ${data(de)} a ${data(ate)}: <b>${esc(r.total)}</b> conta(s) · <b class="num">${brl(r.soma)}</b></p>`
+      + (!contas.length ? '<div class="vazio">Nenhuma conta neste filtro.</div>' : `<div class="tabela-wrap"><table>
         <thead><tr><th>${pagas ? 'Pago em' : 'Cancelada em'}</th><th>Quem recebe</th><th>Conta</th><th class="dir">Valor</th><th></th></tr></thead>
         <tbody>${contas.map(c => `<tr>
           <td class="num">${pagas ? data(c.pago_em) : data(c.cancelado_em)}</td>
@@ -70,10 +86,26 @@ rota('contas-pagar', async (_p, el) => {
         Nada é apagado: cancelar guarda o motivo.</p>`, false, 'leve')}
     </div>`;
   $('#cp-nova').onclick = () => modalContaPagar();
-  $$('[data-aba-cp]').forEach(b => b.onclick = () => { f.aba = b.dataset.abaCp; zerarLista('cp'); recarregar(); });
+  // o período é de cada aba (vencimento, pagamento ou cancelamento): trocar de aba limpa só o período
+  $$('[data-aba-cp]').forEach(b => b.onclick = () => { f.aba = b.dataset.abaCp; f.de = ''; f.ate = ''; zerarLista('cp'); recarregar(); });
   ligarMais(el, 'cp', recarregar);
-  let t; $('#cp-busca').oninput = e => { f.busca = e.target.value; clearTimeout(t); t = setTimeout(() => { zerarLista('cp'); recarregar(); }, 450); };
-  const mes = $('#cp-mes'); if (mes) mes.onchange = e => { if (e.target.value) { f.mes = e.target.value; zerarLista('cp'); recarregar(); } };
+  const filtrar = () => { zerarLista('cp'); recarregar(); };
+  let t; $('#cp-busca').oninput = e => { f.busca = e.target.value; clearTimeout(t); t = setTimeout(filtrar, 450); };
+  $('#cp-de').onchange = e => { f.de = e.target.value; if (!f.ate && e.target.value && f.aba !== 'abertas') f.ate = ate; filtrar(); };
+  $('#cp-ate').onchange = e => { f.ate = e.target.value; if (!f.de && e.target.value && f.aba !== 'abertas') f.de = de; filtrar(); };
+  $('#cp-fgrupo').onchange = e => { f.grupo = e.target.value; filtrar(); };
+  const fconta = $('#cp-fconta'); prepararContaBusca(fconta, listaFiltroConta);
+  fconta.onchange = () => {
+    const id = valorContaBusca(fconta);
+    if (id === null) return toast('Escolha uma conta do plano da lista (digite o número ou parte do nome).', true);
+    if (id !== String(f.conta_id || '')) { f.conta_id = id; filtrar(); }
+  };
+  $$('[data-tira-filtro]').forEach(b => b.onclick = () => {
+    const k = b.dataset.tiraFiltro;
+    if (k === 'periodo') { f.de = ''; f.ate = ''; } else f[k] = '';
+    filtrar();
+  });
+  const limpar = $('#cp-limpar'); if (limpar) limpar.onclick = () => { Object.assign(f, { busca: '', de: '', ate: '', conta_id: '', grupo: '' }); filtrar(); };
   $$('[data-cp-ver]').forEach(b => b.onclick = () => verContaPagar(b.dataset.cpVer));
   $$('[data-cp-copiar]').forEach(b => b.onclick = async () => { const c = S.cpContas[b.dataset.cpCopiar]; if (c && await copiarTexto(c.linha_digitavel)) toast('Linha digitável copiada.'); });
   $$('[data-cp-chave]').forEach(b => b.onclick = async () => { const c = S.cpContas[b.dataset.cpChave]; if (c && await copiarTexto(c.chave_pix)) toast('Chave Pix copiada.'); });

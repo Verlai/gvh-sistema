@@ -35,7 +35,7 @@ function listaContasBusca(natureza, comEstorno, sel) {
 }
 const opcoesContaBusca = lista => lista.map(x => `<option value="${esc(x.rot)}" label="${esc(x.grupo)}"></option>`).join('');
 function campoContaBusca(id, sel, lista, rotulo = 'Conta do plano') {
-  const atual = lista.find(x => x.id === Number(sel));
+  const atual = sel ? lista.find(x => String(x.id) === String(sel)) : null;
   return `<label class="campo" style="flex:2">${esc(rotulo)}<input type="text" id="${id}" list="${id}-l" autocomplete="off" value="${esc(atual ? atual.rot : '')}" placeholder="Digite o número ou parte do nome">
     <datalist id="${id}-l">${opcoesContaBusca(lista)}</datalist></label>`;
 }
@@ -43,7 +43,7 @@ function campoContaBusca(id, sel, lista, rotulo = 'Conta do plano') {
 function prepararContaBusca(input, lista) {
   input._lista = lista;
   const dl = document.getElementById(input.getAttribute('list')); if (dl) dl.innerHTML = opcoesContaBusca(lista);
-  input.onchange = () => { const id = valorContaBusca(input); if (id) input.value = input._lista.find(x => x.id === Number(id)).rot; };
+  input.onchange = () => { const id = valorContaBusca(input), x = id && input._lista.find(y => String(y.id) === id); if (x) input.value = x.rot; };
 }
 function valorContaBusca(input) {
   const lista = input._lista || [], t = input.value.trim();
