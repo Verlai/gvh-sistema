@@ -713,3 +713,147 @@ async function previaSemana(pedidoId) {
     m.fechar(); toast('Semana fechada. Os boletos saem no Inter em alguns minutos (um a cada 2 minutos).'); recarregar();
   };
 }
+
+/* ---------- COBRANÇA (Módulo 6, fase Cobrança, Parte 1) ----------
+   Parcelas em aberto por etapa (em andamento, atrasados, vencidos, cobrança manual), por pedido ou por cliente.
+   A etapa é calculada no banco (fn_cobranca_parcelas; limites em config_sistema). A Fátima registra contatos e promessas:
+   promessa no prazo volta a parcela uma etapa; promessa quebrada leva para a cobrança manual. */
+const CANAIS_COB = { telefone: 'Telefone', whatsapp: 'WhatsApp', email: 'E-mail', pessoalmente: 'Pessoalmente', outro: 'Outro' };
+const BOLETO_COB = { pagavel: ['Boleto ainda pode ser pago', 'b-cinza'], expirado: ['Boleto não pode mais ser pago', 'b-vermelho'],
+                     sem_boleto: ['Sem boleto emitido', 'b-ambar'], emitindo: ['Boleto sendo emitido', 'b-azul'] };
+const ETAPAS_COB = [['andamento', 'Pagamentos em andamento'], ['atrasado', 'Pagamentos atrasados'], ['vencido', 'Pagamentos vencidos'], ['manual', 'Cobrança manual']];
+const diasAtraso = n => { n = Number(n);
+  return n > 0 ? `${n} dia${n === 1 ? '' : 's'} de atraso` : n === 0 ? 'vence hoje' : `vence em ${-n} dia${n === -1 ? '' : 's'}`; };
+const badgePrazo = n => badge(diasAtraso(n), Number(n) > 2 ? 'b-vermelho' : Number(n) >= 0 ? 'b-ambar' : 'b-cinza');
+const badgePromessa = (d, estado) => !d ? '' : estado === 'ativa' ? badge('Prometeu pagar até ' + data(d), 'b-verde') : badge('Promessa vencida em ' + data(d), 'b-ambar');
+function textoAnotacao(n) {
+  if (!n) return '';
+  const o = n.tipo === 'promessa' ? `Prometeu pagar até ${data(n.promessa_data)}${n.texto ? ' · ' + n.texto : ''}` : (n.canal ? CANAIS_COB[n.canal] + ': ' : '') + (n.texto || '');
+  return `${esc(o)} <span class="muted">(${esc(dataHora(n.em))}${n.por ? ', ' + esc(n.por) : ''})</span>`;
+}
+rota('cobranca', async (_p, el) => {
+  if (!pode('ve_cobranca')) throw new Error('Seu perfil não acessa a cobrança.');
+  definirTopoEm(el, 'Cobrança', `<button class="btn" onclick="recarregar()">Atualizar</button>`);
+  // etapa vazia = o banco abre na mais urgente que tiver algo; depois fica a que a pessoa escolheu
+  if (S.cache.filtroCob && 'filtro' in S.cache.filtroCob) S.cache.filtroCob = null;   // filtro antigo (antes das etapas)
+  const f = S.cache.filtroCob || (S.cache.filtroCob = { visao: 'pedido', etapa: null, busca: '' });
+  const r = await api('cobranca_painel', { ...f, limite: limLista('cob') });
+  f.etapa = r.etapa;
+  const rs = r.resumo, itens = r.itens, porCliente = r.visao === 'cliente', edita = pode('edita_financeiro');
+  const mapa = S.cache.cobItens = {};
+  const visoes = [['pedido', 'Por pedido'], ['cliente', 'Por cliente']];
+  const abrir = itens.length === 1 || (f.busca && itens.length <= 3);
+  // promessa só faz sentido quando já há parcela vencida (a linha pode estar em "andamento" por causa de uma promessa)
+  const botoes = (k, x) => edita ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn peq" data-cob="contato" data-k="${k}">Registrar contato</button>
+      ${Number(x.dias_atraso) > 0 ? `<button class="btn peq" data-cob="promessa" data-k="${k}">Prometeu pagar até…</button>` : ''}
+      <button class="btn link peq" data-cob="notas" data-k="${k}">Ver anotações</button></div>`
+    : `<div style="margin-top:10px"><button class="btn link peq" data-cob="notas" data-k="${k}">Ver anotações</button></div>`;
+  const ultima = x => x.ultima ? `<p class="small" style="margin:10px 0 0">Última anotação: ${textoAnotacao(x.ultima)}</p>` : '<p class="small muted" style="margin:10px 0 0">Nenhuma anotação de cobrança.</p>';
+  const blocoPedido = x => {
+    const k = 'p' + x.pedido_id; mapa[k] = x;
+    const resumo = `<b>#${esc(x.pedido_numero)}</b> · ${esc(x.cliente_nome)} · <b class="num">${brl(x.valor)}</b> ${badgePrazo(x.dias_atraso)}
+      ${badgePromessa(x.promessa_data, x.promessa_estado)} ${x.boleto_expirado ? badge('Boleto não pode mais ser pago', 'b-vermelho') : ''}`;
+    const corpo = `
+      <div class="tabela-wrap"><table><thead><tr><th>Parcela</th><th>Vencimento</th><th>Prazo</th><th>Forma</th><th class="dir">Valor</th></tr></thead>
+        <tbody>${x.parcelas.map(p => `<tr>
+          <td>${p.parcela ? esc(p.parcela + (p.de ? '/' + p.de : '')) : 'Única'}</td>
+          <td class="num">${data(p.vencimento)}</td>
+          <td>${esc(diasAtraso(p.dias_atraso))}</td>
+          <td>${esc(FORMAS[p.forma] || p.forma || '—')}${p.boleto_estado ? ' ' + badge(...BOLETO_COB[p.boleto_estado]) : ''}</td>
+          <td class="dir num">${brl(p.valor)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="small muted" style="margin:8px 0 0">Vendedor: ${esc(x.vendedor_nome || '—')} · <a href="#/pedido/${esc(x.pedido_id)}">Abrir o pedido</a></p>
+      ${ultima(x)}${botoes(k, x)}`;
+    return blocoExp('cob-' + k, resumo, corpo, abrir);
+  };
+  const blocoCliente = x => {
+    const k = 'c' + x.cliente_id; mapa[k] = x;
+    const prom = x.promessa_ate ? badge('Prometeu pagar até ' + data(x.promessa_ate), 'b-verde')
+      : x.promessa_vencida ? badge('Promessa vencida', 'b-ambar') : '';
+    const resumo = `<b>${esc(x.cliente_nome)}</b> · <b class="num">${brl(x.valor)}</b> · ${esc(x.n_pedidos)} pedido${Number(x.n_pedidos) === 1 ? '' : 's'}
+      ${badgePrazo(x.dias_atraso)} ${prom} ${x.boleto_expirado ? badge('Boleto não pode mais ser pago', 'b-vermelho') : ''}`;
+    const corpo = `
+      <div class="tabela-wrap"><table><thead><tr><th>Pedido</th><th>Prazo</th><th>Promessa</th><th class="dir">Valor</th></tr></thead>
+        <tbody>${x.pedidos.map(p => `<tr>
+          <td><a href="#/pedido/${esc(p.pedido_id)}"><b>#${esc(p.numero)}</b></a></td>
+          <td>${esc(diasAtraso(p.dias_atraso))}</td>
+          <td>${badgePromessa(p.promessa_data, p.promessa_estado) || '<span class="muted">—</span>'}</td>
+          <td class="dir num">${brl(p.valor)}</td></tr>`).join('')}</tbody></table></div>
+      ${ultima(x)}${botoes(k, x)}`;
+    return blocoExp('cob-' + k, resumo, corpo, abrir);
+  };
+  const vazio = { andamento: 'Nenhuma parcela em aberto para vencer.', atrasado: 'Nenhum pagamento atrasado.',
+                  vencido: 'Nenhum pagamento vencido.', manual: 'Nada em cobrança manual.' };
+  el.innerHTML = `
+    <div class="grade g4">${ETAPAS_COB.map(([k, n]) => { const e = rs[k] || {}, at = f.etapa === k;
+      return `<button type="button" class="cartao-num ${k === 'manual' && Number(e.parcelas) ? 'alerta-num' : ''}" data-e="${k}" aria-pressed="${at}"
+        style="text-align:left;cursor:pointer;font:inherit;${at ? 'border-color:var(--grafite);box-shadow:inset 0 0 0 1px var(--grafite)' : ''}">
+        <span class="n num">${brl(e.valor)}</span><span class="small" style="display:block;font-weight:${at ? 600 : 400}">${n}</span>
+        <span class="muted small">${esc(e.pedidos || 0)} pedido(s)</span></button>`; }).join('')}
+    </div>
+    <div class="painel filtros" style="margin-top:16px">
+      <h3 style="margin:0 0 10px">${esc((ETAPAS_COB.find(([k]) => k === f.etapa) || [])[1] || '')}</h3>
+      <div class="chips" style="margin-bottom:12px">${visoes.map(([k, n]) => `<button class="chip ${f.visao === k ? 'ativo' : ''}" data-v="${k}">${n}</button>`).join('')}</div>
+      <label class="campo" style="margin-bottom:8px">Buscar<input type="search" id="cob-busca" value="${esc(f.busca)}" placeholder="Pedido ou cliente"></label>
+      ${blocoExp('cob-como', 'Como funciona', `<p class="small muted" style="margin:0">Cada parcela em aberto fica numa etapa:
+        <b>em andamento</b> (ainda não venceu), <b>atrasados</b> (até 2 dias depois do vencimento), <b>vencidos</b> (3 a 8 dias) e
+        <b>cobrança manual</b> (9 dias ou mais, cobrada pessoalmente). Quem cobra registra cada contato e a <b>promessa de pagamento</b>:
+        com a promessa no prazo, a parcela volta uma etapa e mostra "Prometeu pagar até"; se a data passar sem pagamento, vai para a cobrança manual.
+        A promessa vale para o pedido ou para todos os pedidos do cliente (só as parcelas já vencidas). Quando o pagamento entra, a parcela sai daqui sozinha.</p>`, false, 'leve')}
+      ${!itens.length ? `<div class="vazio">${f.busca ? 'Nada encontrado com esta busca.' : vazio[f.etapa]}</div>`
+        : `<div class="lista-exp" style="margin-top:8px">${itens.map(porCliente ? blocoCliente : blocoPedido).join('')}</div>`}
+      ${rodapeLista('cob', itens.length, r.total, porCliente ? 'cliente(s)' : 'pedido(s)', `Total: ${brl(r.valor_total)}`)}
+    </div>`;
+  ligarMais(el, 'cob', recarregar);
+  const filtrar = () => { zerarLista('cob'); recarregar(); };
+  $$('[data-v]', el).forEach(b => b.onclick = () => { f.visao = b.dataset.v; filtrar(); });
+  $$('[data-e]', el).forEach(b => b.onclick = () => { f.etapa = b.dataset.e; filtrar(); });
+  let t; $('#cob-busca', el).oninput = e => { f.busca = e.target.value; clearTimeout(t); t = setTimeout(filtrar, 450); };
+  $$('[data-cob]', el).forEach(b => b.onclick = () => {
+    const x = mapa[b.dataset.k]; if (!x) return;
+    if (b.dataset.cob === 'notas') return anotacoesCobranca(x);
+    modalAnotacaoCobranca(x, b.dataset.cob);
+  });
+});
+// pedidos que a anotação pode cobrir (linha de pedido: só ele; linha de cliente: os pedidos em atraso dele)
+const pedidosCob = x => x.pedidos ? x.pedidos.map(p => ({ id: p.pedido_id, numero: p.numero })) : [{ id: x.pedido_id, numero: x.pedido_numero }];
+function modalAnotacaoCobranca(x, tipo) {
+  const prom = tipo === 'promessa', peds = pedidosCob(x), doPedido = !x.pedidos;
+  const opcoesAlc = (doPedido ? `<option value="${esc(peds[0].id)}">Só o pedido #${esc(peds[0].numero)}</option>` : '')
+    + `<option value="">Todos os pedidos do cliente</option>`
+    + (doPedido ? '' : peds.map(p => `<option value="${esc(p.id)}">Só o pedido #${esc(p.numero)}</option>`).join(''));
+  const m = abrirModal({ titulo: (prom ? 'Promessa de pagamento · ' : 'Contato de cobrança · ') + x.cliente_nome, corpo: `
+    <label class="campo">Vale para<select id="ca-alc">${opcoesAlc}</select></label>
+    ${prom ? `<label class="campo" style="max-width:220px">Prometeu pagar até *<input type="date" id="ca-data" min="${hoje()}" max="${somaDias(hoje(), 60)}"></label>
+      <p class="small muted" style="margin:0 0 10px">Até esta data, os avisos automáticos de cobrança ficam parados. Uma promessa nova substitui a anterior.</p>`
+    : `<label class="campo" style="max-width:220px">Como foi o contato<select id="ca-canal">${Object.entries(CANAIS_COB).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label>`}
+    <label class="campo">${prom ? 'Observação' : 'O que foi conversado *'}<textarea id="ca-texto" maxlength="500" placeholder="${prom ? 'Ex.: vai pagar por Pix' : 'Ex.: não atendeu; mandei mensagem no WhatsApp'}"></textarea></label>`,
+    rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  m.el.querySelector('[data-s]').onclick = async e => {
+    const d = { cliente_id: x.cliente_id, pedido_id: $('#ca-alc', m.el).value || null, tipo, texto: $('#ca-texto', m.el).value.trim() };
+    if (prom) { d.promessa_data = $('#ca-data', m.el).value; if (!d.promessa_data) return toast('Informe até quando o cliente prometeu pagar.', true); }
+    else { d.canal = $('#ca-canal', m.el).value; if (!d.texto) return toast('Escreva o que foi conversado.', true); }
+    try { await ocupado(e.currentTarget, () => api('cobranca_registrar', d)); } catch { return; }
+    m.fechar(); toast(prom ? 'Promessa registrada.' : 'Contato registrado.'); recarregar();
+  };
+}
+async function anotacoesCobranca(x) {
+  const d = { cliente_id: x.cliente_id }; if (!x.pedidos) d.pedido_id = x.pedido_id;
+  let r; try { r = await api('cobranca_anotacoes', d); } catch { return; }
+  const lista = r.anotacoes || [], edita = pode('edita_financeiro');
+  const m = abrirModal({ titulo: 'Anotações de cobrança · ' + x.cliente_nome, largo: true, corpo: !lista.length
+    ? '<div class="vazio">Nenhuma anotação ainda.</div>'
+    : `<div class="lista-exp">${lista.map(n => `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:8px 0">
+        <div class="small">${n.tipo === 'promessa' ? badge('Promessa', 'b-verde') : badge('Contato', 'b-cinza')}
+          ${n.pedido_numero ? `<b>#${esc(n.pedido_numero)}</b> · ` : '<span class="muted">Todos os pedidos</span> · '}${textoAnotacao(n)}</div>
+        ${edita ? `<button class="btn link peq" data-des="${esc(n.id)}">Desfazer</button>` : ''}</div>`).join('')}</div>
+      ${r.total > lista.length ? `<p class="small muted" style="margin:8px 0 0">Mostrando as ${lista.length} mais recentes de ${esc(r.total)}.</p>` : ''}`,
+    rodape: `<button class="btn" data-v>Fechar</button>` });
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  m.el.querySelectorAll('[data-des]').forEach(b => b.onclick = async () => {
+    if (!await confirmar('Desfazer esta anotação? Ela some da cobrança (fica guardada no sistema). Se for uma promessa, os avisos automáticos voltam a valer.', 'Desfazer', true)) return;
+    try { await api('cobranca_desfazer', { id: b.dataset.des }); } catch { return; }
+    m.fechar(); toast('Anotação desfeita.'); recarregar();
+  });
+}
