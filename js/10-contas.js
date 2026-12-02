@@ -45,14 +45,16 @@ rota('resultado', async (_p, el) => {
 async function resultadoMes(el, chips, f) {
   const r = await api('resultado_mes', { mes: f.mes });
   const g = k => Number(r.grupos[k] || 0);
+  const cie = r.cielo || {};
   const pct = v => v === null || v === undefined ? '—' : String(v).replace('.', ',') + '%';
   const grupo = k => {
     const cs = r.contas.filter(c => c.grupo === k);
     if (!cs.length) return '';
     return blocoExp('res-' + k, `<span style="display:inline-flex;justify-content:space-between;gap:12px;width:calc(100% - 28px);vertical-align:middle"><span>${esc(NOME_GRUPO[k])}</span>${valorRes(g(k))}</span>`,
       `<table><tbody>${cs.map(c => `<tr><td>${esc(c.codigo + ' · ' + c.nome)}${c.amortizacao ? ' ' + badge('Amortização', 'b-ambar') : ''}
-        <span class="small muted">· ${esc(c.qtd)} mov.</span></td><td class="dir">${valorRes(c.total)}</td>
-        <td class="dir"><button class="btn link peq" data-ver-conta="${c.id}">Ver</button></td></tr>`).join('')}</tbody></table>`, false);
+        ${Number(c.qtd) ? `<span class="small muted">· ${esc(c.qtd)} mov.</span>` : ''}${Number(c.codigo) === 40 && Number(cie.taxa) ? '<span class="small muted"> · inclui a taxa prevista da Cielo</span>' : ''}</td>
+        <td class="dir">${valorRes(c.total)}</td>
+        <td class="dir">${Number(c.qtd) ? `<button class="btn link peq" data-ver-conta="${c.id}">Ver</button>` : ''}</td></tr>`).join('')}</tbody></table>`, false);
   };
   const sub = (rot, v) => `<div style="display:flex;justify-content:space-between;padding:10px 4px;border-top:2px solid var(--linha)"><b>${esc(rot)}</b><b>${valorRes(v)}</b></div>`;
   const mc = g('receita') + g('deducao') + g('custo_direto_variavel') + g('custo_indireto_variavel');
@@ -78,7 +80,8 @@ async function resultadoMes(el, chips, f) {
         ${grupo('fora_resultado')}
       </div>
       ${!r.contas.length ? '<div class="vazio">Nenhum movimento classificado neste mês.</div>' : ''}
-      ${blocoExp('res-como', 'Como funciona', `<p class="small muted" style="margin:0">É o resultado <b>por caixa</b>: tudo o que entrou e saiu da conta do Inter no mês, cada movimento na sua conta. Entradas de clientes (Pix, boleto, Cielo) vão sozinhas para "Receitas de vendas"; juros e multa de boleto, para "Receita de juros". As saídas são classificadas pelas regras (CPF/CNPJ ou nome); o que nenhuma regra pega vai para "Classificar". CV = deduções + custos variáveis; DF = custos fixos + despesas operacionais + financeiras; margem de contribuição = o que sobra das vendas depois do CV. A conta "Dívidas" (parcela de empréstimo) entra inteira, com principal e juros, por enquanto. O rateio do balcão (pago pela Ruth) ainda não aparece aqui: ele não passa pelo extrato.</p>`, false, 'leve')}
+      ${blocoCielo(cie)}
+      ${blocoExp('res-como', 'Como funciona', `<p class="small muted" style="margin:0">É o resultado <b>por caixa</b>: tudo o que entrou e saiu da conta do Inter no mês, cada movimento na sua conta. Entradas de clientes (Pix, boleto, Cielo) vão sozinhas para "Receitas de vendas"; juros e multa de boleto, para "Receita de juros". O Pix da Cielo chega sem a taxa: a taxa prevista das vendas pelo link entra em "Taxa de maquininha e cartão" e o mesmo valor volta para "Receitas de vendas" (o resultado não muda; veja o bloco "Cartão (Cielo)"). As saídas são classificadas pelas regras (CPF/CNPJ ou nome); o que nenhuma regra pega vai para "Classificar". CV = deduções + custos variáveis; DF = custos fixos + despesas operacionais + financeiras; margem de contribuição = o que sobra das vendas depois do CV. A conta "Dívidas" (parcela de empréstimo) entra inteira, com principal e juros, por enquanto. O rateio do balcão (pago pela Ruth) ainda não aparece aqui: ele não passa pelo extrato.</p>`, false, 'leve')}
     </div>`;
   $('#res-mes').onchange = e => { if (e.target.value) { f.mes = e.target.value; recarregar(); } };
   const ir = $('#res-ir-fila'); if (ir) ir.onclick = () => { f.aba = 'classificar'; recarregar(); };
@@ -87,6 +90,27 @@ async function resultadoMes(el, chips, f) {
     S.cache.filtroClass = { modo: 'todos', busca: '', de: f.mes + '-01', ate: `${f.mes}-${String(fim).padStart(2, '0')}`, conta_id: b.dataset.verConta };
     zerarLista('class'); f.aba = 'classificar'; recarregar();
   });
+}
+
+// bloco "Cartão (Cielo)" do Resultado: taxa prevista (tabela de taxas × vendas pelo link, menos o devolvido nos estornos)
+// e a comparação com o Pix da Cielo no mês. Só informa: não cria tarefa nem mexe em pedido.
+function blocoCielo(c) {
+  if (!Number(c.vendas) && !Number(c.estornos) && !Number(c.pix)) return '';
+  const dif = Number(c.diferenca) || 0;
+  const linha = (rot, v, forte) => `<tr><td>${forte ? `<b>${esc(rot)}</b>` : esc(rot)}</td><td class="dir">${forte ? `<b>${valorRes(v)}</b>` : valorRes(v)}</td></tr>`;
+  const leitura = Math.abs(dif) < 0.05 ? 'Bateu: a Cielo cobrou o combinado.'
+    : dif > 0 ? 'Recebeu mais que o previsto: quase sempre é venda feita fora do sistema (maquininha ou link feito no site da Cielo).'
+    : 'Recebeu menos que o previsto: vale olhar no site da Cielo (taxa diferente, contestação ou estorno feito fora do sistema).';
+  const resumo = `<span style="display:inline-flex;justify-content:space-between;gap:12px;width:calc(100% - 28px);vertical-align:middle"><span>Cartão (Cielo) · taxa prevista ${brl(Math.abs(Number(c.taxa) || 0))}</span><span class="small">diferença ${valorRes(dif)}</span></span>`;
+  const corpo = `<table><tbody>
+      ${linha(`Vendas pelo sistema (${c.vendas} venda(s)${Number(c.estornos) ? `, ${c.estornos} estorno(s)` : ''})`, c.bruto)}
+      ${linha('Taxa prevista (já com a taxa devolvida nos estornos)', -(Number(c.taxa) || 0))}
+      ${linha('Deveria ter recebido', c.previsto, true)}
+      ${linha(`Recebido da Cielo (${c.pix} Pix no extrato)`, c.recebido, true)}
+      ${linha('Diferença', dif, true)}</tbody></table>
+    <p class="small muted" style="margin:8px 0 0">${esc(leitura)}${Number(c.sem_tabela) ? ` ${esc(c.sem_tabela)} venda(s) com bandeira ou parcelas fora da tabela de taxas.` : ''}
+    A taxa vem da tabela combinada com a Cielo e conta no dia do repasse (dia seguinte à venda ou ao estorno). Só entram as vendas pelo link do sistema. Para auditar, compare com o relatório de recebíveis no site da Cielo.</p>`;
+  return `<div class="lista-exp" style="margin-top:12px">${blocoExp('res-cielo', resumo, corpo, false)}</div>`;
 }
 
 // aba "Classificar": fila do que nenhuma regra pegou (ou todos, para conferir e corrigir)
