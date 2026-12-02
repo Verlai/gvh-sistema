@@ -10,7 +10,7 @@ const GRUPOS_CONTA = [
   ['despesa_financeira', 'Despesas financeiras'], ['fora_resultado', 'Fora do resultado (só caixa)']];
 const NOME_GRUPO = Object.fromEntries(GRUPOS_CONTA);
 const NATUREZA_CONTA = { entrada: 'Entrada', saida: 'Saída', ambos: 'Entrada e saída' };
-const ORIGEM_CLASSIF = { manual: 'à mão', regra: 'regra', padrao: 'automático' };
+const ORIGEM_CLASSIF = { manual: 'à mão', conta_pagar: 'conta a pagar', regra: 'regra', padrao: 'automático' };
 const nomeConta = id => { const c = (S.plano?.contas || []).find(x => x.id === Number(id)); return c ? `${c.codigo} · ${c.nome}` : '—'; };
 const nomeCentro = id => ((S.plano?.centros || []).find(x => x.id === Number(id)) || {}).nome || '';
 const optsContas = (sel, natureza) => GRUPOS_CONTA.map(([g, n]) => {
