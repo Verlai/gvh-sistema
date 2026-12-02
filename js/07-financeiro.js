@@ -726,6 +726,7 @@ const diasAtraso = n => { n = Number(n);
   return n > 0 ? `${n} dia${n === 1 ? '' : 's'} de atraso` : n === 0 ? 'vence hoje' : `vence em ${-n} dia${n === -1 ? '' : 's'}`; };
 const badgePrazo = n => badge(diasAtraso(n), Number(n) > 2 ? 'b-vermelho' : Number(n) >= 0 ? 'b-ambar' : 'b-cinza');
 const badgePromessa = (d, estado) => !d ? '' : estado === 'ativa' ? badge('Prometeu pagar até ' + data(d), 'b-verde') : badge('Promessa vencida em ' + data(d), 'b-ambar');
+const textoAviso = a => !a ? '' : `<br><span class="small muted">Aviso por e-mail: ${a.marco < 0 ? (-a.marco) + ' dia' + (a.marco === -1 ? '' : 's') + ' antes do vencimento' : a.marco === 0 ? 'no vencimento' : a.marco + ' dia' + (a.marco === 1 ? '' : 's') + ' depois do vencimento'} · ${esc(dataHora(a.em))}${a.teste ? ' (teste)' : ''}</span>`;
 function textoAnotacao(n) {
   if (!n) return '';
   const o = n.tipo === 'promessa' ? `Prometeu pagar até ${data(n.promessa_data)}${n.texto ? ' · ' + n.texto : ''}` : (n.canal ? CANAIS_COB[n.canal] + ': ' : '') + (n.texto || '');
@@ -760,7 +761,7 @@ rota('cobranca', async (_p, el) => {
           <td>${p.parcela ? esc(p.parcela + (p.de ? '/' + p.de : '')) : 'Única'}</td>
           <td class="num">${data(p.vencimento)}</td>
           <td>${esc(diasAtraso(p.dias_atraso))}</td>
-          <td>${esc(FORMAS[p.forma] || p.forma || '—')}${p.boleto_estado ? ' ' + badge(...BOLETO_COB[p.boleto_estado]) : ''}</td>
+          <td>${esc(FORMAS[p.forma] || p.forma || '—')}${p.boleto_estado ? ' ' + badge(...BOLETO_COB[p.boleto_estado]) : ''}${textoAviso(p.aviso)}</td>
           <td class="dir num">${brl(p.valor)}</td></tr>`).join('')}</tbody></table></div>
       <p class="small muted" style="margin:8px 0 0">Vendedor: ${esc(x.vendedor_nome || '—')} · <a href="#/pedido/${esc(x.pedido_id)}">Abrir o pedido</a></p>
       ${ultima(x)}${botoes(k, x)}`;
