@@ -378,7 +378,9 @@ function htmlFormaPagamento(op = {}) {
    coletar.atualizar() recalcula boletos e sugestão do sinal quando o total ou a previsão mudam. */
 /* Pagamento já feito (Pix, transferência, sinal) é escolhido no extrato do Inter e confirmado logo depois de criar (finalizarPagamento);
    cartão: o link da Cielo é criado logo depois de criar. clienteId() diz de quem buscar no extrato (Módulo 6, 26/11). */
-function ligarFormaPagamento(el, total, prev, inicial, clienteId = () => null) {
+/* opc.atraso: avisa venda a prazo (Boleto) para cliente com parcela vencida e pede a 2ª confirmação ao salvar (Cobrança Parte 3, D180);
+   opc.pedidoId: na troca de forma, não conta as parcelas do próprio pedido. */
+function ligarFormaPagamento(el, total, prev, inicial, clienteId = () => null, opc = {}) {
   const raiz = el.matches('[data-fp-raiz]') ? el : el.querySelector('[data-fp-raiz]');
   const podeAutorizar = raiz.hasAttribute('data-fp-autorizar');
   const orc = raiz.hasAttribute('data-fp-orc');   // orçamento: só o combinado, sem "já pagou", extrato ou link
@@ -386,7 +388,8 @@ function ligarFormaPagamento(el, total, prev, inicial, clienteId = () => null) {
   const st = { forma: '', pago: null, mov: null, naoAchou: false, gerarLink: true, qtd: 1, outraQtd: false, parcelas: [], parcManual: false,
                sinal: '', sinalManual: false, sinalPago: null, movSinal: null, naoAchouSinal: false, restante: 'pix', obs: '', autoriza: null,
                credito: 0, creditoCli: null, usarCredito: false,   // crédito do cliente em "Outros" (Parte C1)
-               semanal: false };   // cliente com pedido da semana: boleto sem parcelas (saem na segunda 8h, Fase 4C)
+               semanal: false,     // cliente com pedido da semana: boleto sem parcelas (saem na segunda 8h, Fase 4C)
+               atraso: null, atrasoCli: null };   // resumo do atraso do cliente (Cobrança Parte 3)
   const enviados = new Map();
   const t2 = () => Math.round(total() * 100) / 100;
   const brlTxt = v => brl(v).replace(/\s/g, ' ');
@@ -429,6 +432,16 @@ function ligarFormaPagamento(el, total, prev, inicial, clienteId = () => null) {
       .catch(() => {});
   };
   const creditoUsado = () => st.usarCredito && st.credito > 0 ? Math.min(st.credito, t2()) : 0;
+  // atraso do cliente (lido uma vez por cliente, em segundo plano; o banco confere de novo ao salvar)
+  const usaAtraso = () => !orc && !!opc.atraso && st.forma === 'boleto';
+  const buscarAtraso = () => api('buscar_atraso_cliente', { cliente_id: clienteId(), pedido_id: opc.pedidoId || null }, true, true);
+  const carregarAtraso = () => {
+    const c = clienteId(); if (!usaAtraso() || !c || st.atrasoCli === c) return;
+    st.atrasoCli = c; st.atraso = null;
+    buscarAtraso().then(r => { if (st.atrasoCli !== c) return; st.atraso = r.atraso ? r.texto : null; if (st.atraso && usaAtraso()) render(); }).catch(() => {});
+  };
+  const avisoAtraso = () => usaAtraso() && st.atraso && st.atrasoCli === clienteId()
+    ? `<div class="alerta erro small" style="margin-top:12px"><b>Cliente em atraso:</b> ${esc(st.atraso)}. Ao salvar, o sistema pede uma segunda confirmação para vender a prazo.</div>` : '';
   // nada confirmado no extrato na criação: cartão (link depois), "Ainda não" ou "não achei"
   const nadaPago = () => st.forma === 'cartao_credito' ? true
     : st.forma === 'outros' && st.usarCredito ? creditoUsado() < t2()
@@ -471,8 +484,10 @@ function ligarFormaPagamento(el, total, prev, inicial, clienteId = () => null) {
       h += `<label class="check" style="margin-top:12px;white-space:normal"><input type="checkbox" data-link ${st.gerarLink ? 'checked' : ''}> Criar o link de pagamento da Cielo agora (crédito, até 3x sem juros)</label>
         <div class="small muted" style="margin-top:4px">${st.gerarLink ? 'Logo depois de salvar, o link aparece para copiar e mandar ao cliente.' : 'Crie depois, no pedido, com "Criar link de pagamento" (ou "Colar link manual" para parcelado com juros).'}</div>`;
     } else if (f === 'boleto' && st.semanal) {
+      carregarAtraso(); h += avisoAtraso();
       h += '<div class="alerta small" style="margin-top:12px"><b>Pedido da semana:</b> nada de parcelas agora. Os boletos saem sozinhos na segunda às 8h, pela faixa de valor da soma dos pedidos da semana.</div>';
     } else if (f === 'boleto') {
+      carregarAtraso(); h += avisoAtraso();
       h += pergunta('Quantos boletos?', chips('qtd', [1, 2, 3, 4, 5, 6].map(n => [n, n + 'x']).concat([['outro', 'Outro']]), st.outraQtd ? 'outro' : st.qtd));
       if (st.outraQtd) h += campo('Quantidade de boletos', 'qtd', 'number', 'min="1" max="24" style="max-width:120px"');
       h += `<div style="margin-top:10px">${st.parcelas.map((p, k) => `<div style="display:flex;gap:8px;align-items:center;margin-top:6px">
@@ -596,6 +611,14 @@ function ligarFormaPagamento(el, total, prev, inicial, clienteId = () => null) {
              autoriza_sem_pagamento: !!(mostraAut() && st.autoriza === true) };
   };
   coletar.forma = () => st.forma;
+  // 2ª confirmação ao salvar (lida de novo na hora): { seguir, confirma } → confirma vai como confirma_atraso
+  coletar.conferirAtraso = async () => {
+    if (!usaAtraso() || !clienteId()) return { seguir: true, confirma: false };
+    let r; try { r = await buscarAtraso(); } catch { return { seguir: true, confirma: false }; }   // o banco confere de novo
+    if (!r.atraso) return { seguir: true, confirma: false };
+    const ok = await confirmar(`Este cliente está em atraso: ${r.texto}. Vender a prazo (boleto) mesmo assim? A confirmação fica no histórico do pedido.`, 'Vender a prazo mesmo assim', true);
+    return { seguir: ok, confirma: ok };
+  };
   // cliente com pedido da semana (Fase 4C): sem forma escolhida, já marca Boleto
   coletar.semanal = v => {
     st.semanal = !!v;
@@ -641,13 +664,14 @@ function modalTrocarForma() {
   let coletar;
   const m = abrirModal({ titulo: 'Trocar forma de pagamento', largo: true, corpo: `<p class="small muted" style="margin:0 0 12px">Forma atual: <b>${esc(FORMAS_COMB[p.forma_pagamento] || '—')}</b>. Os pagamentos em aberto são substituídos pela nova forma, sobre o total de <b>${brl(p.valor_total)}</b>. A troca fica no histórico do pedido.</p>${avisoLinkCielo(p.recebimentos) ? `<p class="small" style="margin:0 0 12px;color:var(--vermelho)">${esc(avisoLinkCielo(p.recebimentos).trim())}</p>` : ''}${htmlFormaPagamento()}`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Trocar forma</button>`,
-    aoAbrir: el => { coletar = ligarFormaPagamento(el, () => Number(p.valor_total), () => p.data_prevista_entrega, null, () => p.cliente_id || p.cliente?.id);
+    aoAbrir: el => { coletar = ligarFormaPagamento(el, () => Number(p.valor_total), () => p.data_prevista_entrega, null, () => p.cliente_id || p.cliente?.id, { atraso: true, pedidoId: p.id });
       if ((p.cliente || {}).cobranca_tipo === 'semanal') coletar.semanal(true); } });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   m.el.querySelector('[data-s]').onclick = async () => {
     let r; try { r = await coletar(); } catch (e) { if (e.message !== 'upload' && e.message !== 'tamanho') toast(e.message, true); return; }
+    const at = await coletar.conferirAtraso(); if (!at.seguir) return;
     const resp = await api('trocar_forma_pagamento', { pedido_id: p.id, forma_pagamento: r.forma_pagamento, forma_pagamento_obs: r.forma_pagamento_obs,
-      recebimentos: r.recebimentos, condicoes_pagamento: r.resumo });
+      recebimentos: r.recebimentos, condicoes_pagamento: r.resumo, confirma_atraso: at.confirma });
     m.fechar(); await finalizarPagamento(r, resp); toast('Forma de pagamento trocada.'); recarregar();
   };
 }

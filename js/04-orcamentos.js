@@ -80,7 +80,7 @@ rota('novo', async (_p, el) => {
   if ($('#novo-cli')) $('#novo-cli').onclick = () => modalCliente(null, escolher);
   if (rep && rep.cliente) escolher(rep.cliente);
   $('#np-pag').innerHTML = htmlFormaPagamento({ autorizar: true });
-  coletarPagamento = ligarFormaPagamento($('#np-pag'), total, () => $('#np-prev').value, null, () => cliente?.id);
+  coletarPagamento = ligarFormaPagamento($('#np-pag'), total, () => $('#np-prev').value, null, () => cliente?.id, { atraso: true });
   // 1º boleto e restante acompanham a previsão de entrega
   $('#np-prev').onchange = () => coletarPagamento.atualizar();
   atualizarTotal();   // pedido repetido já chega com itens: calcula o total na abertura
@@ -96,7 +96,7 @@ rota('novo', async (_p, el) => {
     $$('#f-np [name=numero], #f-np [name=vendedor_id]').forEach(i => i.closest('label').classList.toggle('hidden', o));
     $('#np-parc-painel h2').textContent = o ? 'Forma de Pagamento' : 'Forma de Pagamento *';
     $('#np-pag').innerHTML = htmlFormaPagamento(o ? { orcamento: true } : { autorizar: true });
-    coletarPagamento = ligarFormaPagamento($('#np-pag'), total, () => $('#np-prev').value, null, () => cliente?.id);
+    coletarPagamento = ligarFormaPagamento($('#np-pag'), total, () => $('#np-prev').value, null, () => cliente?.id, { atraso: true });
     if (semana && !o) coletarPagamento.semanal(true);
     pegarItens.definirStatus(!o);
     $('#np-salvar').textContent = o ? 'Salvar orçamento' : 'Criar pedido';
@@ -132,9 +132,10 @@ rota('novo', async (_p, el) => {
         && !await confirmar(`Este cliente já tem o pedido da semana ${semana.pedidos.map(x => '#' + x.numero).join(', ')}. O melhor é incluir os itens nele. Criar outro pedido mesmo assim? Na segunda às 8h os pedidos da semana são cobrados juntos.`, 'Criar outro pedido')) return;
     $('#np-salvar').disabled = true;
     let pag; try { pag = await coletarPagamento(); } catch (e) { $('#np-salvar').disabled = false; if (e.message === 'upload' || e.message === 'tamanho') return; $('#np-parc-painel').scrollIntoView({ behavior: 'smooth', block: 'center' }); return toast(e.message, true); }
+    const at = await coletarPagamento.conferirAtraso(); if (!at.seguir) { $('#np-salvar').disabled = false; return; }
     const d = { ...formDados($('#f-np')), observacao_geral: $('#np-obs-geral').value, cliente_id: cliente.id, itens, ...descNP.dados(), frete: $('#np-frete').value,
       recebimentos: pag.recebimentos, forma_pagamento: pag.forma_pagamento, forma_pagamento_obs: pag.forma_pagamento_obs,
-      autoriza_sem_pagamento: pag.autoriza_sem_pagamento, condicoes_pagamento: pag.resumo };
+      autoriza_sem_pagamento: pag.autoriza_sem_pagamento, condicoes_pagamento: pag.resumo, confirma_atraso: at.confirma };
     try { const r = await api('criar_pedido', d); await finalizarPagamento(pag, r); toast(`Pedido ${r.numero} criado.`);
       descartarVista('novo');
       // repetir com artes: copia as artes finais do pedido antigo; "Arte do cliente": o teste abre na tela do pedido (filaArteCliente)
@@ -211,7 +212,7 @@ function modalConversao(o, cliente) {
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn escuro" data-s>Criar pedido</button>`,
     aoAbrir: el => {
       const inicial = o.forma_pagamento ? { forma: o.forma_pagamento, obs: o.forma_pagamento_obs, detalhe: o.pagamento_detalhe } : null;
-      coletar = ligarFormaPagamento(el.querySelector('#conv-pag'), () => pixAtivo() ? Number(o.valor_pix || 0) : Number(o.valor_total || 0), () => el.querySelector('#conv-prev').value, inicial, () => o.cliente_id || cliente?.id);
+      coletar = ligarFormaPagamento(el.querySelector('#conv-pag'), () => pixAtivo() ? Number(o.valor_pix || 0) : Number(o.valor_total || 0), () => el.querySelector('#conv-prev').value, inicial, () => o.cliente_id || cliente?.id, { atraso: true });
       api('buscar_pedido_semana', { cliente_id: o.cliente_id || cliente?.id }, true, true).then(r => {
         if (!r.semanal) return; coletar.semanal(true); avisoSemana(el.querySelector('#conv-semana'), cliente, r);
       }).catch(() => {});
@@ -235,12 +236,13 @@ function modalConversao(o, cliente) {
     const prev = $('#conv-prev', m.el).value; if (!prev) return toast('Informe a previsão de entrega.', true);
     let pag; try { pag = await coletar(); } catch (e) { if (e.message !== 'upload' && e.message !== 'tamanho') toast(e.message, true); return; }
     const status_itens = itens.map((_, k) => m.el.querySelector(`[data-st="${k}"]`).value);
+    const at = await coletar.conferirAtraso(); if (!at.seguir) return;
     bt.disabled = true;
     try {
       const r = await api('converter_orcamento', { id: o.id, cliente_id: o.cliente_id ? undefined : cliente.id, status_itens,
         data_prevista_entrega: prev, forma_entrega: ent.forma(), endereco_entrega: ent.endereco(), recebimentos: pag.recebimentos,
         forma_pagamento: pag.forma_pagamento, forma_pagamento_obs: pag.forma_pagamento_obs, desconto_pix: pixAtivo(),
-        autoriza_sem_pagamento: pag.autoriza_sem_pagamento, condicoes_pagamento: pag.resumo });
+        autoriza_sem_pagamento: pag.autoriza_sem_pagamento, condicoes_pagamento: pag.resumo, confirma_atraso: at.confirma });
       m.fechar(); await finalizarPagamento(pag, r); toast(`Pedido ${r.numero} criado.`); descartarVista('orcamento/' + o.id); location.hash = '#/pedido/' + r.id;
     } finally { bt.disabled = false; }
   };
