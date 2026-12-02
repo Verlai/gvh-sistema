@@ -797,7 +797,8 @@ rota('cobranca', async (_p, el) => {
       <label class="campo" style="margin-bottom:8px">Buscar<input type="search" id="cob-busca" value="${esc(f.busca)}" placeholder="Pedido ou cliente"></label>
       ${blocoExp('cob-como', 'Como funciona', `<p class="small muted" style="margin:0">Cada parcela em aberto fica numa etapa:
         <b>em andamento</b> (ainda não venceu), <b>atrasados</b> (até 2 dias depois do vencimento), <b>vencidos</b> (3 a 8 dias) e
-        <b>cobrança manual</b> (9 dias ou mais, cobrada pessoalmente). Quem cobra registra cada contato e a <b>promessa de pagamento</b>:
+        <b>cobrança manual</b> (9 dias ou mais, cobrada pessoalmente). O <b>boleto</b> conta pelo vencimento dele; o resto
+        (Pix, cartão, restante, sinal, "Outros") só entra <b>depois da entrega</b> e vence no dia em que o pedido foi entregue. Quem cobra registra cada contato e a <b>promessa de pagamento</b>:
         com a promessa no prazo, a parcela volta uma etapa e mostra "Prometeu pagar até"; se a data passar sem pagamento, vai para a cobrança manual.
         A promessa vale para o pedido ou para todos os pedidos do cliente (só as parcelas já vencidas). Quando o pagamento entra, a parcela sai daqui sozinha.</p>`, false, 'leve')}
       ${!itens.length ? `<div class="vazio">${f.busca ? 'Nada encontrado com esta busca.' : vazio[f.etapa]}</div>`
