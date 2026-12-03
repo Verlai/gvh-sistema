@@ -17,9 +17,11 @@ const fmtLinha = l => { const d = soDigitos(l);
 // selo da repetição: "Parcela 3/10" ou "Mensal"
 const seloRepete = (c, longo) => c.parcelas ? badge(`Parcela ${c.parcela}/${c.parcelas}`, 'b-azul') : c.recorrente ? badge(longo ? 'Repete todo mês' : 'Mensal', 'b-azul') : '';
 // contas calculadas pelo sistema (Parte 1D, D191): comissão do mês e artes da semana
-const AUTO_CP = { comissao: ['Comissão', '#/comissoes', 'Comissões'], designer: ['Designer', '#/meus-pagamentos', 'Pagamentos das artes'] };
+// Parte 1E (D195–D197): salário do usuário (automático) e adiantamento (conta própria, cancelável, ligada ao salário do mês)
+const AUTO_CP = { comissao: ['Comissão', '#/comissoes', 'Comissões'], designer: ['Designer', '#/meus-pagamentos', 'Pagamentos das artes'],
+                  salario: ['Salário', '#/usuarios', 'cadastro do usuário'] };
 const eAutoCP = c => !!AUTO_CP[c.origem];
-const seloAuto = c => eAutoCP(c) ? badge(AUTO_CP[c.origem][0], 'b-digital') : '';
+const seloAuto = c => eAutoCP(c) ? badge(AUTO_CP[c.origem][0], 'b-digital') : c.origem === 'adiantamento' ? badge('Adiantamento', 'b-digital') : '';
 const linkBoleto = c => c.arquivo_drive_id && /^[A-Za-z0-9_-]{10,}$/.test(c.arquivo_drive_id)
   ? `https://drive.google.com/file/d/${c.arquivo_drive_id}/view` : '';
 
@@ -92,7 +94,9 @@ rota('contas-pagar', async (_p, el) => {
         Nada é apagado: cancelar guarda o motivo.<br>
         <b>Comissão</b> (de cada vendedor, vence no 5º dia útil do mês seguinte) e <b>Designer</b> (artes prontas de segunda a domingo, vence na terça seguinte) entram sozinhas, com o valor das telas Comissões e Pagamentos das artes, e não são editadas aqui.
         Ficam "previstas" até o mês ou a semana terminar. Pagar aqui marca na outra tela (e o contrário). Se o valor de um período já pago mudar, a diferença entra na conta seguinte da pessoa.
-        Para a baixa automática do Pix, preencha o CPF/CNPJ do vendedor ou do designer em "Quem recebe".</p>`, false, 'leve')}
+        Para a baixa automática do Pix, preencha o CPF/CNPJ do vendedor ou do designer em "Quem recebe".<br>
+        <b>Salário</b> dos usuários: cadastre em <a href="#/usuarios">Usuários</a> (bloco "Salário"). A conta nasce todo mês, vence no dia combinado (se cair em fim de semana ou feriado, no dia útil anterior) e mostra o valor líquido:
+        salário − adiantamentos − descontos. Adiantamento é uma conta própria, no dia em que o dinheiro sai; se for cancelado, o valor volta para o salário. Quem não é usuário entra como conta comum, repetida todo mês.</p>`, false, 'leve')}
     </div>`;
   $('#cp-nova').onclick = () => modalContaPagar();
   // o período é de cada aba (vencimento, pagamento ou cancelamento): trocar de aba limpa só o período
@@ -146,7 +150,10 @@ function verContaPagar(id) {
   const linha = (rot, v) => v ? `<tr><td class="muted small" style="width:130px">${esc(rot)}</td><td>${v}</td></tr>` : '';
   const m = abrirModal({ titulo: c.beneficiario, largo: true, corpo: `
     <p style="margin:0 0 10px">${badge(...SITUACAO_CP[c.situacao])} ${seloAuto(c)} ${seloRepete(c, true)}</p>
-    ${auto ? `<p class="small muted" style="margin:0 0 10px">Calculada pelo sistema a partir da tela <a href="${rotaAuto}">${esc(telaAuto)}</a>: o valor muda sozinho quando ${c.origem === 'comissao' ? 'a comissão do mês muda' : 'as artes da semana mudam'}.
+    ${c.origem === 'salario' ? `<p class="small muted" style="margin:0 0 10px">Salário calculado pelo sistema a partir do bloco "Salário" no <a href="${rotaAuto}">${esc(telaAuto)}</a>:
+      salário − adiantamentos − descontos. O valor muda sozinho quando um adiantamento ou desconto é lançado ou cancelado. Para mudar o salário ou lançar adiantamento e desconto, abra a pessoa em Usuários.</p>`
+      : c.origem === 'adiantamento' ? `<p class="small muted" style="margin:0 0 10px">Adiantamento de salário. Já está descontado do salário do mês. Se cancelar, o valor volta para o salário.</p>`
+      : auto ? `<p class="small muted" style="margin:0 0 10px">Calculada pelo sistema a partir da tela <a href="${rotaAuto}">${esc(telaAuto)}</a>: o valor muda sozinho quando ${c.origem === 'comissao' ? 'a comissão do mês muda' : 'as artes da semana mudam'}.
       ${c.situacao === 'prevista' ? (c.origem === 'comissao' ? 'Fica "prevista" até o mês terminar.' : 'Fica "prevista" até o domingo.') : ''}
       Marcar como paga aqui marca também na outra tela (e o contrário).</p>` : ''}
     <table><tbody>
@@ -169,7 +176,8 @@ function verContaPagar(id) {
     </tbody></table>`,
     rodape: `<button class="btn" data-v>Fechar</button>
       <button class="btn" data-ben>Quem recebe</button>
-      ${aberta && !auto ? '<button class="btn" data-canc>Cancelar conta</button><button class="btn" data-ed>Editar</button>' : ''}
+      ${aberta && !auto ? '<button class="btn" data-canc>Cancelar conta</button>' : ''}
+      ${aberta && !auto && c.origem !== 'adiantamento' ? '<button class="btn" data-ed>Editar</button>' : ''}
       ${c.situacao === 'paga' ? '<button class="btn" data-desf>Desfazer a baixa</button>' : ''}
       ${c.linha_digitavel && aberta ? '<button class="btn" data-cop>Copiar linha</button>' : ''}
       ${aberta && !(auto && c.situacao === 'prevista') ? '<button class="btn prim" data-pg>Marcar como paga</button>' : ''}` });
@@ -419,5 +427,93 @@ async function modalBeneficiarioCP(id) {
     if (!d.nome) return toast('Informe o nome.', true);
     try { await ocupado(e.currentTarget, () => api('cp_beneficiario_salvar', d)); } catch { return; }
     m.fechar(); toast('Salvo.'); recarregar();
+  };
+}
+
+/* ---------- SALÁRIO DOS USUÁRIOS (Parte 1E, 03/12, D195–D197) ----------
+   Bloco "Salário" que fica no cadastro do usuário (js/08-cadastros.js). A ficha (salário, dia, adiantamento fixo, chave Pix) e os
+   lançamentos do mês (adiantamento e desconto) são gravados no banco; a conta do mês e o líquido são calculados lá (fn_sal_*).
+   Quem edita o financeiro (Diretor, Financeiro, Administrador). */
+const NOMES_MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const nomeMesSal = d => { const [a, m] = String(d || '').slice(0, 7).split('-'); return `${NOMES_MES[Number(m) - 1] || '?'} de ${a}`; };
+const mesAbertoSal = m => ['prevista', 'a_conferir', 'a_pagar'].includes(m.situacao);
+
+// carrega e desenha o bloco dentro de `box`
+async function blocoSalario(box, usuarioId) {
+  box.innerHTML = '<p class="small muted" style="margin:0">Carregando…</p>';
+  let r; try { r = await api('salario_ver', { usuario_id: usuarioId }, true); }
+  catch (e) { box.innerHTML = `<p class="small" style="margin:0;color:var(--vermelho)">${esc(e.message === 'Failed to fetch' ? 'Sem conexão com o servidor.' : e.message)}</p>`; return; }
+  desenharSalario(box, r);
+}
+
+function desenharSalario(box, r) {
+  const f = r.ficha || {};
+  const meses = (r.meses || []).map(m => {
+    const aberto = mesAbertoSal(m);
+    const lancs = (m.lancamentos || []).map(l => `<div class="small" style="display:flex;justify-content:space-between;gap:8px;margin:3px 0">
+        <span>${l.tipo === 'adiantamento' ? 'Adiantamento' : 'Desconto'}${l.fixo ? ' fixo' : ''}${l.data_saida ? ' · sai ' + esc(data(l.data_saida)) : ''}${l.descricao ? ' · ' + esc(l.descricao) : ''}${l.conta_situacao === 'paga' ? ' · paga' : ''}</span>
+        <span style="white-space:nowrap"><b class="num">− ${brl(l.valor)}</b>
+          ${aberto && l.conta_situacao !== 'paga' ? `<button class="btn link peq" data-sal-canc="${esc(l.id)}">Cancelar</button>` : ''}</span></div>`).join('');
+    return `<div style="border:1px solid var(--linha);border-radius:var(--raio);padding:10px 12px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <span><b>${esc(nomeMesSal(m.competencia))}</b> ${badge(...SITUACAO_CP[m.situacao] || [m.situacao, 'b-cinza'])}</span>
+        <b class="num">${brl(m.situacao === 'paga' ? (m.valor_pago ?? m.valor) : m.valor)}</b></div>
+      <div class="small muted">${m.situacao === 'paga' ? 'Pago em ' + esc(data(m.pago_em)) : 'Vence ' + esc(data(m.vencimento))} · salário ${brl(m.bruto)}</div>
+      ${lancs}</div>`; }).join('');
+  const algumAberto = (r.meses || []).some(mesAbertoSal);
+  box.innerHTML = `
+    <p class="small muted" style="margin:0 0 10px">${f.salario ? 'A conta do salário nasce todo mês, no dia combinado (fim de semana ou feriado: no dia útil anterior), com o valor líquido.'
+      : 'Sem salário cadastrado: nenhuma conta de salário nasce. Preencha para começar.'} Mudar o salário vale a partir da próxima conta ainda não paga.</p>
+    <div class="linha-form" style="flex-wrap:wrap">
+      <label class="campo" style="max-width:170px">Salário combinado (R$)<input type="number" step="0.01" min="0.01" data-sal="salario" value="${esc(f.salario ?? '')}"></label>
+      <label class="campo" style="max-width:130px">Dia do pagamento<input type="number" min="1" max="31" step="1" data-sal="dia" value="${esc(f.dia ?? '')}"></label>
+      <label class="campo" style="max-width:190px">Adiantamento fixo (R$)<input type="number" step="0.01" min="0" data-sal="adiant_valor" value="${esc(f.adiant_valor ?? '')}" placeholder="Opcional"></label>
+      <label class="campo" style="max-width:130px">Dia dele<input type="number" min="1" max="31" step="1" data-sal="adiant_dia" value="${esc(f.adiant_dia ?? '')}" placeholder="Opcional"></label></div>
+    <div class="linha-form" style="flex-wrap:wrap">
+      <label class="campo" style="min-width:220px">Chave Pix<input type="text" maxlength="120" autocomplete="off" data-sal="chave_pix" value="${esc(r.chave_pix || '')}" placeholder="CPF/CNPJ, e-mail, telefone ou chave aleatória"></label>
+      <label class="campo" style="max-width:190px">CPF/CNPJ<input type="text" maxlength="18" autocomplete="off" data-sal="documento" value="${esc(r.documento ? fmtDoc(r.documento) : '')}"></label></div>
+    <label class="check" style="margin:0 0 10px"><input type="checkbox" data-sal="ativo" ${r.ficha && f.ativo === false ? '' : 'checked'}> Recebe salário pelo sistema</label>
+    <p style="margin:0 0 14px"><button class="btn prim" type="button" data-sal-salvar>Salvar salário</button></p>
+    ${meses ? `<p style="margin:0 0 6px"><b>Meses</b></p>${meses}` : ''}
+    ${algumAberto ? `<p style="margin:6px 0 0"><button class="btn" type="button" data-sal-lanc="adiantamento">Lançar adiantamento</button>
+      <button class="btn" type="button" data-sal-lanc="desconto">Lançar desconto</button></p>` : ''}`;
+  const q = s => box.querySelector(s);
+  q('[data-sal-salvar]').onclick = async e => {
+    const d = { usuario_id: r.usuario_id, ativo: q('[data-sal="ativo"]').checked };
+    box.querySelectorAll('input[data-sal]:not([type="checkbox"])').forEach(i => { d[i.dataset.sal] = i.value.trim(); });
+    if (!(Number(d.salario) > 0)) return toast('Informe o salário.', true);
+    if (!(Number(d.dia) >= 1 && Number(d.dia) <= 31)) return toast('Informe o dia do pagamento (de 1 a 31).', true);
+    let nr; try { nr = await ocupado(e.currentTarget, () => api('salario_salvar', d)); } catch { return; }
+    toast('Salário salvo.'); desenharSalario(box, nr);
+  };
+  box.querySelectorAll('[data-sal-lanc]').forEach(b => b.onclick = () => modalLancarSalario(r, b.dataset.salLanc, box));
+  box.querySelectorAll('[data-sal-canc]').forEach(b => b.onclick = async () => {
+    if (!await confirmar('Cancelar este lançamento? O valor volta para o salário do mês.', 'Cancelar lançamento', true)) return;
+    let nr; try { nr = await ocupado(b, () => api('salario_lanc_cancelar', { id: b.dataset.salCanc })); } catch { return; }
+    toast('Lançamento cancelado.'); desenharSalario(box, nr);
+  });
+}
+
+// adiantamento (conta própria, no dia em que o dinheiro sai) ou desconto (só abate do salário do mês)
+function modalLancarSalario(r, tipo, box) {
+  const abertos = (r.meses || []).filter(mesAbertoSal), adi = tipo === 'adiantamento';
+  const m = abrirModal({ titulo: `${adi ? 'Adiantamento' : 'Desconto'} · ${r.nome}`, corpo: `
+    <label class="campo">Mês do salário<select id="sl-mes">${abertos.map(x => `<option value="${esc(x.competencia)}">${esc(nomeMesSal(x.competencia))} · líquido hoje ${brl(x.valor)}</option>`).join('')}</select></label>
+    <div class="linha-form" style="flex-wrap:wrap">
+      <label class="campo" style="max-width:180px">Valor (R$) *<input type="number" step="0.01" min="0.01" id="sl-valor"></label>
+      ${adi ? `<label class="campo" style="max-width:200px">Dia em que sai *<input type="date" id="sl-data" value="${esc(hoje())}"></label>` : ''}</div>
+    <label class="campo">${adi ? 'Observação' : 'Motivo *'}<input type="text" id="sl-desc" maxlength="150" placeholder="${adi ? 'Opcional' : 'Ex.: falta do dia 12'}"></label>
+    <p class="small muted" style="margin:0">${adi ? 'Vira uma conta a pagar própria (Pix, para a chave do salário) e já é descontada do salário do mês. Se cancelar, o valor volta.'
+      : 'Só abate do salário do mês: não vira outra conta a pagar.'}</p>`,
+    rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Lançar</button>` });
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  m.el.querySelector('[data-s]').onclick = async e => {
+    const d = { usuario_id: r.usuario_id, tipo, competencia: $('#sl-mes', m.el).value, valor: $('#sl-valor', m.el).value,
+                descricao: $('#sl-desc', m.el).value.trim(), data_saida: adi ? $('#sl-data', m.el).value : '' };
+    if (!(Number(d.valor) > 0)) return toast('Informe o valor.', true);
+    if (adi && !d.data_saida) return toast('Informe o dia em que o adiantamento sai.', true);
+    if (!adi && d.descricao.length < 3) return toast('Escreva o motivo do desconto.', true);
+    let nr; try { nr = await ocupado(e.currentTarget, () => api('salario_lancar', d)); } catch { return; }
+    m.fechar(); toast(adi ? 'Adiantamento lançado.' : 'Desconto lançado.'); desenharSalario(box, nr);
   };
 }

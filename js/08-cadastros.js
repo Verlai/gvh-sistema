@@ -270,6 +270,19 @@ async function excluirFeriado(d) { if (!await confirmar('Excluir este feriado?',
 
 /* ---------- USUÁRIOS (diretor) ---------- */
 rota('usuarios', async (_p, el) => {
+  // quem só edita o financeiro (Parte 1E, D197) vê a lista de pessoas e abre só o bloco "Salário"
+  if (!pode('gerencia_usuarios')) {
+    if (!pode('edita_financeiro')) throw new Error('Seu perfil não acessa os usuários.');
+    definirTopoEm(el, 'Usuários · salários');
+    const rs = await api('usuarios_salarios'); vistaDoEl(el).dados = rs; S.salUsuarios = Object.fromEntries(rs.usuarios.map(u => [u.id, u]));
+    el.innerHTML = `<div class="painel"><p class="small muted" style="margin-top:0">Aqui você cadastra o salário de cada pessoa e lança adiantamentos e descontos. As contas aparecem em Contas a pagar.</p>
+      <div class="tabela-wrap"><table><thead><tr><th>Nome</th><th>Perfil</th><th>Salário</th><th></th></tr></thead><tbody>
+      ${rs.usuarios.map(u => `<tr class="clicavel" data-sal-u="${esc(u.id)}"><td>${tagPessoa(u.nome, u.cor)}</td><td>${esc(u.perfil_nome)}</td>
+        <td>${u.tem_ficha ? badge('Cadastrado', 'b-verde') : '<span class="muted">Não cadastrado</span>'}</td><td>${u.ativo ? '' : badge('Inativo', 'b-cinza')}</td></tr>`).join('')}
+      </tbody></table></div></div>`;
+    $$('[data-sal-u]').forEach(tr => tr.onclick = () => modalSalarioUsuario(tr.dataset.salU));
+    return;
+  }
   definirTopoEm(el, 'Usuários', `<button class="btn prim" onclick="modalUsuario(null)">Novo usuário</button>`);
   const r = await api('listar_usuarios'); vistaDoEl(el).dados = r;
   el.innerHTML = `<div class="painel"><div class="tabela-wrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Comissão</th><th>Gabaritos</th><th></th></tr></thead><tbody>
@@ -277,6 +290,13 @@ rota('usuarios', async (_p, el) => {
       <td>${u.recebe_comissao ? num(u.percentual_comissao) + '%' : 'Não recebe (economizada)'}</td><td>${u.pode_gabaritos ? 'Pode alterar' : '<span class="muted">Só consulta</span>'}</td><td>${u.ativo ? '' : badge('Inativo', 'b-cinza')}</td></tr>`).join('')}
     </tbody></table></div></div>`;
 });
+// só o bloco "Salário" de uma pessoa (tela Usuários de quem edita o financeiro; o bloco é desenhado em js/11-contas-pagar.js)
+function modalSalarioUsuario(id) {
+  const u = (S.salUsuarios || {})[id]; if (!u) return;
+  const m = abrirModal({ titulo: 'Salário · ' + u.nome, largo: true, corpo: '<div id="sal-box"></div>', rodape: `<button class="btn" data-v>Fechar</button>` });
+  m.el.querySelector('[data-v]').onclick = () => { m.fechar(); recarregar(); };
+  blocoSalario($('#sal-box', m.el), id);
+}
 function modalUsuario(id) {
   const u = id ? S.vistaAtual.dados.usuarios.find(x => x.id === id) : { ativo: true, recebe_comissao: true, percentual_comissao: 5, perfil: 'vendedor' };
   const m = abrirModal({ titulo: id ? u.nome : 'Novo usuário', corpo: `<form id="f-usu" class="grade g2">
@@ -294,8 +314,16 @@ function modalUsuario(id) {
     <label class="check"><input type="checkbox" name="recebe_comissao" value="true" ${u.recebe_comissao ? 'checked' : ''}> Recebe comissão</label>
     <label class="check"><input type="checkbox" name="ativo" value="true" ${u.ativo ? 'checked' : ''}> Ativo</label>
     <label class="check" style="grid-column:1/-1"><input type="checkbox" name="pode_gabaritos" value="true" ${u.pode_gabaritos ? 'checked' : ''}> Pode incluir, editar e excluir gabaritos</label></form>
-    <p class="small muted" style="margin:0">Quem não recebe comissão tem o valor registrado como "comissão economizada". Trocar a senha encerra as sessões abertas desse usuário.</p>`,
+    <p class="small muted" style="margin:0 0 10px">Quem não recebe comissão tem o valor registrado como "comissão economizada". Trocar a senha encerra as sessões abertas desse usuário.</p>
+    ${id && pode('edita_financeiro') ? blocoExp('u-sal', 'Salário', '<div id="u-sal-box"></div>', false) : ''}`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar usuário</button>` });
+  // bloco "Salário" (Parte 1E): carrega só quando a pessoa abre
+  const detSal = m.el.querySelector('details[data-exp="u-sal"]');
+  if (detSal) {
+    const carregarSal = () => { if (!detSal.dataset.ok) { detSal.dataset.ok = '1'; blocoSalario($('#u-sal-box', m.el), id); } };
+    if (detSal.open) carregarSal();
+    detSal.addEventListener('toggle', () => { if (detSal.open) carregarSal(); });
+  }
   // paleta: as cinco primeiras são as cores combinadas da equipe; as demais ficam para quem entrar depois
   const paleta = S.vistaAtual.dados.paleta || [];
   const usadas = new Map((S.vistaAtual.dados.usuarios || []).filter(x => x.cor && x.id !== id).map(x => [x.cor.toUpperCase(), x.nome]));
