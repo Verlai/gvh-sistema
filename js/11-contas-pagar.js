@@ -16,6 +16,10 @@ const fmtLinha = l => { const d = soDigitos(l);
   return d; };
 // selo da repetição: "Parcela 3/10" ou "Mensal"
 const seloRepete = (c, longo) => c.parcelas ? badge(`Parcela ${c.parcela}/${c.parcelas}`, 'b-azul') : c.recorrente ? badge(longo ? 'Repete todo mês' : 'Mensal', 'b-azul') : '';
+// contas calculadas pelo sistema (Parte 1D, D191): comissão do mês e artes da semana
+const AUTO_CP = { comissao: ['Comissão', '#/comissoes', 'Comissões'], designer: ['Designer', '#/meus-pagamentos', 'Pagamentos das artes'] };
+const eAutoCP = c => !!AUTO_CP[c.origem];
+const seloAuto = c => eAutoCP(c) ? badge(AUTO_CP[c.origem][0], 'b-digital') : '';
 const linkBoleto = c => c.arquivo_drive_id && /^[A-Za-z0-9_-]{10,}$/.test(c.arquivo_drive_id)
   ? `https://drive.google.com/file/d/${c.arquivo_drive_id}/view` : '';
 
@@ -83,9 +87,12 @@ rota('contas-pagar', async (_p, el) => {
       ${blocoExp('cp-como', 'Como funciona', `<p class="small muted" style="margin:0">Cole a linha digitável do boleto: o sistema confere os números e preenche o valor e o vencimento.
         Quando o pagamento aparece no extrato do Inter com o mesmo código de barras, a conta vira <b>paga</b> sozinha e a saída já entra na conta do plano escolhida (não vai para "Classificar").
         Conta paga por Pix, transferência ou débito automático também vira paga sozinha quando o extrato traz uma saída para o <b>mesmo CPF/CNPJ</b> de quem recebe, com o <b>mesmo valor</b> e até 5 dias do vencimento (por isso vale preencher o CPF/CNPJ).
-        Conta cujo valor ainda não se sabe (luz, comissão…) entra como <b>prevista</b>, com o valor aproximado; quando o valor certo chega, é só lançar: ele entra no lugar da prevista do mesmo beneficiário (até 20 dias de diferença no vencimento).
+        Conta cujo valor ainda não se sabe (luz, água…) entra como <b>prevista</b>, com o valor aproximado; quando o valor certo chega, é só lançar: ele entra no lugar da prevista do mesmo beneficiário (até 20 dias de diferença no vencimento).
         Em "Repetição": "Todo mês, sem fim" faz nascer a conta do mês seguinte ao pagar; "Parcelado" (ex.: parcela 3 de 10) faz nascer a próxima parcela até a última. Conta paga de outro jeito: use "Marcar como paga" e, se quiser, escolha a saída do extrato.
-        Nada é apagado: cancelar guarda o motivo.</p>`, false, 'leve')}
+        Nada é apagado: cancelar guarda o motivo.<br>
+        <b>Comissão</b> (de cada vendedor, vence no 5º dia útil do mês seguinte) e <b>Designer</b> (artes prontas de segunda a domingo, vence na terça seguinte) entram sozinhas, com o valor das telas Comissões e Pagamentos das artes, e não são editadas aqui.
+        Ficam "previstas" até o mês ou a semana terminar. Pagar aqui marca na outra tela (e o contrário). Se o valor de um período já pago mudar, a diferença entra na conta seguinte da pessoa.
+        Para a baixa automática do Pix, preencha o CPF/CNPJ do vendedor ou do designer em "Quem recebe".</p>`, false, 'leve')}
     </div>`;
   $('#cp-nova').onclick = () => modalContaPagar();
   // o período é de cada aba (vencimento, pagamento ou cancelamento): trocar de aba limpa só o período
@@ -119,7 +126,7 @@ function tabelaContasPagar(cs, previstas) {
     <thead><tr><th>Vence</th><th>Quem recebe</th><th>Conta</th><th class="dir">${previstas ? 'Previsto' : 'Valor'}</th><th></th></tr></thead>
     <tbody>${cs.map(c => `<tr>
       <td class="num">${data(c.vencimento)}</td>
-      <td><b>${esc(c.beneficiario)}</b> ${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A conferir', 'b-azul') : ''}
+      <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A conferir', 'b-azul') : ''}
         <div class="small muted">${esc([FORMAS_CP[c.forma] || '', c.descricao].filter(Boolean).join(' · '))}</div></td>
       <td class="small">${c.conta_id ? esc(nomeConta(c.conta_id)) : '<span class="muted">sem conta</span>'}</td>
       <td class="dir num">${brl(c.valor)}</td>
@@ -127,7 +134,7 @@ function tabelaContasPagar(cs, previstas) {
         ${c.linha_digitavel ? `<button class="btn link peq" data-cp-copiar="${esc(c.id)}" title="Copiar a linha digitável">Copiar linha</button>` : ''}
         ${c.forma === 'pix' && c.chave_pix ? `<button class="btn link peq" data-cp-chave="${esc(c.id)}" title="Copiar a chave Pix">Copiar chave</button>` : ''}
         ${linkBoleto(c) ? `<a class="btn link peq" href="${esc(linkBoleto(c))}" target="_blank" rel="noopener">Boleto</a>` : ''}
-        <button class="btn link peq" data-cp-pagar="${esc(c.id)}">Paga</button>
+        ${eAutoCP(c) && c.situacao === 'prevista' ? '' : `<button class="btn link peq" data-cp-pagar="${esc(c.id)}">Paga</button>`}
         <button class="btn link peq" data-cp-ver="${esc(c.id)}">Ver</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -135,11 +142,16 @@ function tabelaContasPagar(cs, previstas) {
 function verContaPagar(id) {
   const c = S.cpContas[id]; if (!c) return;
   const aberta = ['prevista', 'a_conferir', 'a_pagar'].includes(c.situacao);
+  const auto = eAutoCP(c), [, rotaAuto, telaAuto] = AUTO_CP[c.origem] || [];
   const linha = (rot, v) => v ? `<tr><td class="muted small" style="width:130px">${esc(rot)}</td><td>${v}</td></tr>` : '';
   const m = abrirModal({ titulo: c.beneficiario, largo: true, corpo: `
-    <p style="margin:0 0 10px">${badge(...SITUACAO_CP[c.situacao])} ${seloRepete(c, true)}</p>
+    <p style="margin:0 0 10px">${badge(...SITUACAO_CP[c.situacao])} ${seloAuto(c)} ${seloRepete(c, true)}</p>
+    ${auto ? `<p class="small muted" style="margin:0 0 10px">Calculada pelo sistema a partir da tela <a href="${rotaAuto}">${esc(telaAuto)}</a>: o valor muda sozinho quando ${c.origem === 'comissao' ? 'a comissão do mês muda' : 'as artes da semana mudam'}.
+      ${c.situacao === 'prevista' ? (c.origem === 'comissao' ? 'Fica "prevista" até o mês terminar.' : 'Fica "prevista" até o domingo.') : ''}
+      Marcar como paga aqui marca também na outra tela (e o contrário).</p>` : ''}
     <table><tbody>
-      ${linha('Valor', `<b class="num">${brl(c.valor)}</b>${c.situacao === 'prevista' ? ' <span class="small muted">(aproximado)</span>' : ''}`)}
+      ${linha('Valor', `<b class="num">${brl(c.valor)}</b>${c.situacao === 'prevista' ? ` <span class="small muted">(${auto ? 'pode mudar até o fim do período' : 'aproximado'})</span>` : ''}`)}
+      ${linha('Ajuste', auto && Number(c.auto_ajuste) ? `${Number(c.auto_ajuste) < 0 ? 'Desconto' : 'Acréscimo'} de <b class="num">${brl(Math.abs(c.auto_ajuste))}</b> <span class="small muted">(diferença de um período já pago)</span>` : '')}
       ${linha('Vencimento', esc(data(c.vencimento)))}
       ${linha('Forma', esc(FORMAS_CP[c.forma] || ''))}
       ${linha('Chave Pix', c.chave_pix ? `<span style="word-break:break-all">${esc(c.chave_pix)}</span> <button class="btn link peq" data-chave>Copiar</button>` : '')}
@@ -153,14 +165,14 @@ function verContaPagar(id) {
       ${linha('Paga em', c.pago_em ? `${esc(data(c.pago_em))} · ${brl(c.valor_pago)} · ${c.pago_como === 'extrato' ? 'pelo extrato' : 'à mão (fora do extrato)'}` : '')}
       ${linha('No extrato', c.movimento ? `${esc(data(c.movimento.data))} · ${esc(c.movimento.descricao || '')} · ${brl(c.movimento.valor)}` : '')}
       ${linha('Cancelada', c.cancelado_em ? `${esc(dataHora(c.cancelado_em))} · ${esc(c.cancelado_motivo || '')}` : '')}
-      ${linha('Lançada', `${esc(dataHora(c.criado_em))}${c.criado_por ? ' · ' + esc(c.criado_por) : ''}${c.origem === 'recorrencia' ? ' · gerada pela conta do mês anterior' : c.origem === 'email' ? ' · lida do e-mail' : ''}`)}
+      ${linha('Lançada', `${esc(dataHora(c.criado_em))}${c.criado_por ? ' · ' + esc(c.criado_por) : ''}${c.origem === 'recorrencia' ? ' · gerada pela conta do mês anterior' : c.origem === 'email' ? ' · lida do e-mail' : auto ? ' · pelo sistema' : ''}`)}
     </tbody></table>`,
     rodape: `<button class="btn" data-v>Fechar</button>
       <button class="btn" data-ben>Quem recebe</button>
-      ${aberta ? '<button class="btn" data-canc>Cancelar conta</button><button class="btn" data-ed>Editar</button>' : ''}
+      ${aberta && !auto ? '<button class="btn" data-canc>Cancelar conta</button><button class="btn" data-ed>Editar</button>' : ''}
       ${c.situacao === 'paga' ? '<button class="btn" data-desf>Desfazer a baixa</button>' : ''}
       ${c.linha_digitavel && aberta ? '<button class="btn" data-cop>Copiar linha</button>' : ''}
-      ${aberta ? '<button class="btn prim" data-pg>Marcar como paga</button>' : ''}` });
+      ${aberta && !(auto && c.situacao === 'prevista') ? '<button class="btn prim" data-pg>Marcar como paga</button>' : ''}` });
   const q = s => m.el.querySelector(s);
   q('[data-v]').onclick = m.fechar;
   q('[data-ben]').onclick = () => { m.fechar(); modalBeneficiarioCP(c.beneficiario_id); };

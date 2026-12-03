@@ -654,13 +654,47 @@ rota('meus-pagamentos', async (_p, el) => {
     ${sem.length ? sem.map(s => `
       <div class="painel">
         <div class="painel-cab"><h2 style="margin:0">Semana de ${data(s.semana)} ${soPainelArte() ? '' : tagPessoa(s.designer_nome, (S.base?.designers || []).find(d => d.id === s.designer_id)?.cor)}</h2>
-          <b class="num">${brl(s.total)}</b></div>
+          <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${situacaoPagArte(s)}<b class="num">${brl(s.total)}</b></span></div>
+        ${s.conta && Number(s.conta.auto_ajuste) ? `<p class="small muted" style="margin:0 0 8px">A pagar nesta semana: <b class="num">${brl(s.conta.valor)}</b> (${Number(s.conta.auto_ajuste) < 0 ? 'desconto' : 'acréscimo'} de ${brl(Math.abs(s.conta.auto_ajuste))} de uma semana já paga).</p>` : ''}
         <div class="tabela-wrap"><table><thead><tr><th>Pedido</th><th>Item</th><th>Tipo</th><th class="dir">Valor</th><th>Arquivo pronto em</th></tr></thead>
           <tbody>${(r.artes || []).filter(a => (!s.designer_id || a.designer_id === s.designer_id) && String(a.aprovada_em).slice(0, 10) >= String(s.semana) && String(a.aprovada_em).slice(0, 10) <= addDiasISO(s.semana, 6))
             .map(a => `<tr><td><b>${esc(a.pedido_numero)}</b></td><td>${esc(a.item_descricao)}${a.modelos_total > 1 ? `<div class="small muted">Modelo ${esc(a.modelo_num)} de ${esc(a.modelos_total)}${a.modelo_nome ? ' · ' + esc(a.modelo_nome) : ''}</div>` : ''}</td><td>${esc(a.tipo_nome)}</td>
               <td class="dir num">${brl(a.valor)}</td><td class="small">${dataHora(a.aprovada_em)}</td></tr>`).join('')}</tbody></table></div>
       </div>`).join('') : '<div class="vazio">Nenhuma arte aprovada no período.</div>'}`;
+  S.pagArte = Object.fromEntries(sem.filter(s => s.conta).map(s => [s.conta.id, s]));
+  el.querySelectorAll('[data-pag-arte]').forEach(b => b.onclick = () => marcarPagArte(S.pagArte[b.dataset.pagArte], false));
+  el.querySelectorAll('[data-desf-arte]').forEach(b => b.onclick = () => marcarPagArte(S.pagArte[b.dataset.desfArte], true));
 });
+// situação do pagamento da semana (conta a pagar automática, Parte 1D): o financeiro marca aqui ou em Contas a pagar
+function situacaoPagArte(s) {
+  const c = s.conta; if (!c) return '';
+  const fin = pode('edita_financeiro');
+  if (c.situacao === 'paga') return `${badge('Pago em ' + data(c.pago_em), 'b-verde')}${fin ? ` <button class="btn link peq" data-desf-arte="${esc(c.id)}">Desfazer</button>` : ''}`;
+  if (c.situacao === 'prevista') return badge('Semana em andamento · paga em ' + data(c.vencimento), 'b-cinza');
+  if (c.situacao === 'cancelada') return '';
+  return `${badge('A pagar em ' + data(c.vencimento), 'b-ambar')}${fin ? ` <button class="btn prim peq" data-pag-arte="${esc(c.id)}">Marcar como pago</button>` : ''}`;
+}
+async function marcarPagArte(s, desfazer) {
+  if (!s || !s.conta) return;
+  const c = s.conta;
+  if (desfazer) {
+    if (!await confirmar(`Desfazer o pagamento de ${s.designer_nome} da semana de ${data(s.semana)}? Em Contas a pagar a conta volta para "a pagar".`, 'Desfazer')) return;
+    try { await api('conta_pagar_baixar', { id: c.id, desfazer: true }); } catch { return; }
+    toast('Pagamento desfeito.'); return recarregar();
+  }
+  const m = abrirModal({ titulo: 'Marcar como pago · ' + s.designer_nome, corpo: `
+    <p class="small" style="margin:0 0 10px">Semana de ${esc(data(s.semana))} · <b class="num">${brl(c.valor)}</b>. Fica paga também em Contas a pagar.
+      Se o pagamento foi por Pix do Inter, ele vira pago sozinho quando aparece no extrato (com o CPF/CNPJ do designer em "Quem recebe").</p>
+    <label class="campo" style="max-width:200px">Pago em *<input type="date" id="pga-data" value="${esc(hoje())}" max="${esc(hoje())}"></label>`,
+    rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Confirmar</button>` });
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  m.el.querySelector('[data-s]').onclick = async e => {
+    const dt = m.el.querySelector('#pga-data').value;
+    if (!dt) return toast('Informe a data do pagamento.', true);
+    try { await ocupado(e.currentTarget, () => api('conta_pagar_baixar', { id: c.id, pago_em: dt })); } catch { return; }
+    m.fechar(); toast('Pagamento marcado.'); recarregar();
+  };
+}
 const addDiasISO = (iso, d) => { const x = new Date(String(iso).slice(0, 10) + 'T12:00:00'); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); };
 
 // mostra os arquivos de arte de cada arte (material do cliente, prova, arte final)
