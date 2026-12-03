@@ -184,7 +184,7 @@ function detalhePre(i, pr, { criaForn, podeDevolverArte, custo }) {
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px">
         <button class="btn prim peq" onclick="salvarLinhaProd('${i.id}',true)">Enviar para produção</button>
         <button class="btn peq" onclick="salvarLinhaProd('${i.id}',false)">Salvar</button>
-        ${podeDevolverArte ? `<button class="btn link peq" style="color:var(--vermelho);margin-left:auto" onclick="devolverItemPre('${i.id}')" title="O arquivo para impressão está errado: a arte volta para a designer fechar de novo">Devolver para a designer</button>` : ''}
+        ${podeDevolverArte ? `<button class="btn link peq" style="color:var(--vermelho);margin-left:auto" onclick="devolverItemPre('${i.id}')" title="O arquivo para impressão está errado: a arte volta para o designer fechar de novo">Devolver para o designer</button>` : ''}
       </div>
     </div>
   </div>`;
@@ -424,7 +424,7 @@ function ligarPreImpressao(el) {
   const b = el.querySelector('#b-pre'); if (b) b.oninput = () => { S.cache.buscaPre = b.value; filtrar(); };
   filtrar();
 }
-// mostra as artes finais (produção) de cada item, com a identificação escrita pela designer
+// mostra as artes finais (produção) de cada item, com a identificação escrita pelo designer
 async function preencherArtesFinais(el) {
   const caixas = [...el.querySelectorAll('[data-arq-item]')]; if (!caixas.length) return;
   let r; try { r = await api('listar_arquivos_itens', { item_ids: [...new Set(caixas.map(c => c.dataset.arqItem))] }, true); } catch { return; }

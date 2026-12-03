@@ -37,7 +37,7 @@ function seloConferencia(c, itemStatus) {
   if (c.resultado === 'erro') h += sel('Enviada com alerta', 'b-vermelho', 'O arquivo para impressão foi enviado mesmo com problemas: ' + (c.motivo || ''));
   else if (c.checklist) h += sel('Enviada sem gabarito', 'b-cinza', 'Conferido pelo checklist (sem gabarito com medidas ou arquivo que o sistema não lê).');
   else if (c.resultado === 'alerta') h += sel('Conferência com alerta', 'b-ambar', 'A conferência do arquivo deu alertas. Clique para ver.');
-  if (c.devolvida) h += sel('Devolvida à designer', 'b-ambar', 'A arte voltou para a designer refazer o arquivo para impressão.');
+  if (c.devolvida) h += sel('Devolvida ao designer', 'b-ambar', 'A arte voltou para o designer refazer o arquivo para impressão.');
   else {
     if (c.digital_mudou) h += sel(c.digital_atual ? 'Mudou para digital' : 'Saiu da digital', 'b-vermelho', c.digital_atual ? 'O arquivo foi fechado para o offset, mas agora o item vai para a impressão digital.' : 'O arquivo foi fechado para a digital (folha), mas agora o item vai para o offset.');
     if (c.gabarito_mudou) h += sel('Gabarito mudou', 'b-vermelho', `Conferido com "${c.gabarito_nome}"; agora vale "${c.gabarito_atual_nome}".`);
@@ -51,14 +51,14 @@ function verConferencia(id) {
   const m = abrirModal({ titulo: 'Conferência do arquivo para impressão', corpo: `
     <p class="small" style="margin:0">${c.origem === 'arte_pronta' ? 'Arte pronta para impressão (junto com a prova)' : 'Arquivo enviado para impressão'} por <b>${esc(c.por_nome || '—')}</b> em ${dataHora(c.em)}.
       ${c.gabarito_nome ? `<br>Gabarito usado: <b>${esc(c.gabarito_nome)}</b>${c.urgencia_nivel ? ` (urgência ${esc((URG_NOME[c.urgencia_nivel] || c.urgencia_nivel).toLowerCase())}${c.urgencia_definitiva ? '' : ', provável'})` : ''}.` : '<br>Sem gabarito com medidas.'}</p>
-    ${c.digital_mudou && !c.devolvida ? `<div class="alerta erro"><b>${c.digital_atual ? 'O item passou para a impressão digital.' : 'O item saiu da impressão digital.'}</b> ${c.digital_atual ? 'O arquivo para impressão foi fechado no gabarito do offset; na digital a designer precisa montar a cartela na folha (SRA3 ou A4).' : 'O arquivo para impressão foi fechado como folha da digital; no offset precisa do arquivo no gabarito do offset.'}</div>` : ''}
-    ${c.devolvida ? '<div class="alerta">A arte já foi devolvida para a designer refazer o arquivo para impressão.</div>' : ''}
-    ${c.gabarito_mudou && !c.devolvida ? `<div class="alerta erro"><b>O gabarito mudou.</b> O arquivo foi conferido com "${esc(c.gabarito_nome)}", mas com a urgência de agora o gabarito é <b>"${esc(c.gabarito_atual_nome)}"</b>. Devolva para a designer ou combine com o cliente antes de produzir.</div>` : ''}
+    ${c.digital_mudou && !c.devolvida ? `<div class="alerta erro"><b>${c.digital_atual ? 'O item passou para a impressão digital.' : 'O item saiu da impressão digital.'}</b> ${c.digital_atual ? 'O arquivo para impressão foi fechado no gabarito do offset; na digital o designer precisa montar a cartela na folha (SRA3 ou A4).' : 'O arquivo para impressão foi fechado como folha da digital; no offset precisa do arquivo no gabarito do offset.'}</div>` : ''}
+    ${c.devolvida ? '<div class="alerta">A arte já foi devolvida para o designer refazer o arquivo para impressão.</div>' : ''}
+    ${c.gabarito_mudou && !c.devolvida ? `<div class="alerta erro"><b>O gabarito mudou.</b> O arquivo foi conferido com "${esc(c.gabarito_nome)}", mas com a urgência de agora o gabarito é <b>"${esc(c.gabarito_atual_nome)}"</b>. Devolva para o designer ou combine com o cliente antes de produzir.</div>` : ''}
     ${c.resultado === 'erro' ? `<div class="alerta erro"><b>Enviado mesmo assim.</b> Motivo: ${esc(c.motivo || '')}</div>` : ''}
     ${c.checklist ? `<div class="alerta">Conferido pelo checklist: ${Object.keys(c.checklist).map(k => ({ tamanho: 'tamanho', sangria: 'sangria', seguranca: 'segurança' })[k] || esc(k)).join(', ')}.</div>` : ''}
     ${(c.itens || []).length ? (c.itens || []).map(i => `<div class="alerta ${cor[i.nivel] || ''}" style="margin-top:6px;${i.nivel === 'info' ? 'background:var(--verde-bg);color:#007a61' : ''}">${esc(i.texto)}</div>`).join('')
       : '<div class="alerta" style="background:var(--verde-bg);color:#007a61">Nenhum alerta.</div>'}`,
-    rodape: `${podeDevolver ? '<button class="btn perigo" data-dev style="margin-right:auto">Devolver para a designer</button>' : ''}<button class="btn prim" data-v>Fechar</button>` });
+    rodape: `${podeDevolver ? '<button class="btn perigo" data-dev style="margin-right:auto">Devolver para o designer</button>' : ''}<button class="btn prim" data-v>Fechar</button>` });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   const bd = m.el.querySelector('[data-dev]');
   if (bd) bd.onclick = () => { m.fechar(); devolverArtePreImpressao(c); };
@@ -69,20 +69,20 @@ function devolverItemPre(itemId) {
   if (!i) return toast('Item não encontrado. Atualize a tela.', true);
   devolverArtePreImpressao({ ...(i.conferencia || {}), item_id: i.id, arte_id: i.conferencia && !i.conferencia.devolvida ? i.conferencia.arte_id : null });
 }
-// Pré-impressão devolve a arte para a designer refazer o arquivo (gabarito mudou, mudou para digital ou saiu dela)
+// Pré-impressão devolve a arte para o designer refazer o arquivo (gabarito mudou, mudou para digital ou saiu dela)
 function devolverArtePreImpressao(c) {
   const sug = c.digital_mudou ? (c.digital_atual ? 'O item passou para a impressão digital: monte a cartela na folha SRA3 (ou A4) e feche o arquivo para impressão de novo.'
                                                  : 'O item saiu da digital e vai para o offset: feche o arquivo no gabarito do offset.')
             : c.gabarito_mudou ? `O gabarito mudou de "${c.gabarito_nome}" para "${c.gabarito_atual_nome}": ajuste o arquivo e feche de novo.` : '';
-  const m = abrirModal({ titulo: 'Devolver a arte para a designer', corpo: `
-    <p class="small" style="margin:0 0 8px">O item volta para a etapa de arte (<b>Aprovado pelo cliente · falta fechar o arquivo</b>). A designer recebe o aviso e envia o arquivo para impressão de novo; o arquivo antigo fica marcado como "Antigo". Se o pedido tem pagamento, o item volta sozinho para a pré-impressão quando ela fechar.</p>
-    <label class="campo">O que a designer precisa fazer *<textarea data-mot rows="3" maxlength="400">${esc(sug)}</textarea></label>`,
+  const m = abrirModal({ titulo: 'Devolver a arte para o designer', corpo: `
+    <p class="small" style="margin:0 0 8px">O item volta para a etapa de arte (<b>Aprovado pelo cliente · falta fechar o arquivo</b>). O designer recebe o aviso e envia o arquivo para impressão de novo; o arquivo antigo fica marcado como "Antigo". Se o pedido tem pagamento, o item volta sozinho para a pré-impressão quando ele fechar.</p>
+    <label class="campo">O que o designer precisa fazer *<textarea data-mot rows="3" maxlength="400">${esc(sug)}</textarea></label>`,
     rodape: '<button class="btn" data-v>Voltar</button><button class="btn perigo" data-s>Devolver</button>' });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   m.el.querySelector('[data-s]').onclick = async () => {
     const motivo = m.el.querySelector('[data-mot]').value.trim();
-    if (!motivo) return toast('Escreva o que a designer precisa fazer.', true);
-    try { await api('arte_devolver_pre_impressao', { item_id: c.item_id, arte_id: c.arte_id, motivo }); m.fechar(); toast('Arte devolvida para a designer.'); recarregar(); } catch (e) {}
+    if (!motivo) return toast('Escreva o que o designer precisa fazer.', true);
+    try { await api('arte_devolver_pre_impressao', { item_id: c.item_id, arte_id: c.arte_id, motivo }); m.fechar(); toast('Arte devolvida para o designer.'); recarregar(); } catch (e) {}
   };
 }
 function badgeUrgencia(u, sempre) {
@@ -225,7 +225,7 @@ function modalNovoGabaritoItem(itemId, grupoId, clienteNome) {
       </div>
       <div class="grade g2" style="margin-top:8px">
         ${campoArquivoGabarito('')}
-        <label class="campo" style="grid-column:1/-1">Instruções para a designer<textarea name="instrucoes" rows="2"></textarea></label>
+        <label class="campo" style="grid-column:1/-1">Instruções para o designer<textarea name="instrucoes" rows="2"></textarea></label>
       </div>`, false)}</div>
   </form>`, rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar gabarito</button>` });
   const f = $('#f-ngi', m.el), el = f.elements;
@@ -343,7 +343,7 @@ function modalDigitalItem(itemId) {
     ${dg.manual != null ? `<div class="alerta" style="margin-bottom:12px">${dg.manual ? 'Marcado' : 'Desmarcado'} à mão por ${esc(dg.manual_por_nome || '—')}${dg.manual_em ? ' em ' + dataHora(dg.manual_em) : ''}.</div>` : ''}
     <div class="campo">
       <label class="caixa-linha"><input type="radio" name="dig" value="regra" ${atual === 'regra' ? 'checked' : ''}><span><b>Seguir a regra do sistema</b></span></label>
-      <label class="caixa-linha" style="margin-top:6px"><input type="radio" name="dig" value="sim" ${atual === 'sim' ? 'checked' : ''}><span><b>Vai para a digital</b><br><span class="small muted">A designer monta a folha (A4 ou SRA3) no arquivo para impressão.</span></span></label>
+      <label class="caixa-linha" style="margin-top:6px"><input type="radio" name="dig" value="sim" ${atual === 'sim' ? 'checked' : ''}><span><b>Vai para a digital</b><br><span class="small muted">O designer monta a folha (A4 ou SRA3) no arquivo para impressão.</span></span></label>
       <label class="caixa-linha" style="margin-top:6px"><input type="radio" name="dig" value="nao" ${atual === 'nao' ? 'checked' : ''}><span><b>Não vai para a digital</b></span></label></div>`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
   m.el.querySelector('[data-v]').onclick = m.fechar;
@@ -441,7 +441,7 @@ rota('gabaritos', async (_p, el) => {
       <div class="small" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <span><b>${num(grupos.length)}</b> materiais · <b>${num(todosGab.length)}</b> gabaritos</span>
         ${nPend ? badge(num(nPend) + ' com medidas pendentes', 'b-ambar') : badge('todos com medidas', 'b-verde')}
-        ${blocoExp('gab-ajuda', 'Como funciona', `<p class="small muted" style="margin:0;max-width:760px">Cada <b>material</b> tem um ou mais <b>gabaritos</b>. O sistema sugere o gabarito pela <b>urgência da produção</b> e pela <b>quantidade</b> do item; a designer abre o arquivo pelo link. As medidas daqui são as que a conferência da arte final vai usar. Gabarito com <b>medidas pendentes</b> ainda não é sugerido. Arquivo acima de <b>${num(dados.limite_mb || 100)} MB</b> vai para o checklist.</p>`, false, 'leve')}
+        ${blocoExp('gab-ajuda', 'Como funciona', `<p class="small muted" style="margin:0;max-width:760px">Cada <b>material</b> tem um ou mais <b>gabaritos</b>. O sistema sugere o gabarito pela <b>urgência da produção</b> e pela <b>quantidade</b> do item; o designer abre o arquivo pelo link. As medidas daqui são as que a conferência da arte final vai usar. Gabarito com <b>medidas pendentes</b> ainda não é sugerido. Arquivo acima de <b>${num(dados.limite_mb || 100)} MB</b> vai para o checklist.</p>`, false, 'leve')}
       </div>
     </div>
     <div class="painel" style="padding:8px 14px">
@@ -743,7 +743,7 @@ function modalGabarito(grupoId, id, opts = {}) {
     </div>
     <div class="grade g2" style="margin-top:10px">
       ${campoArquivoGabarito(g.arquivo_url)}
-      <label class="campo" style="grid-column:1/-1">Instruções para a designer<textarea name="instrucoes" rows="3">${esc(g.instrucoes || '')}</textarea></label>
+      <label class="campo" style="grid-column:1/-1">Instruções para o designer<textarea name="instrucoes" rows="3">${esc(g.instrucoes || '')}</textarea></label>
       ${id ? `<label class="check" style="grid-column:1/-1"><input type="checkbox" name="ativo" ${g.ativo ? 'checked' : ''}> Ativo</label>` : ''}
     </div>
     ${id && g.cliente_nome ? `<p class="small" style="margin:10px 0 0">Gabarito do cliente <b>${esc(g.cliente_nome)}</b>: vale só nos pedidos dele e vem antes dos gerais (o item pede confirmação).</p>` : ''}

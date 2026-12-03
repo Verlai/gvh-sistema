@@ -77,7 +77,7 @@ async function copiarLinkProva(chave) {
 async function carregarMontador() {
   if (!window.abrirMontador) {
     carregandoMontador = carregandoMontador || new Promise((ok, falha) => {
-      const sc = document.createElement('script'); sc.src = 'montador.js?v=20261117b';
+      const sc = document.createElement('script'); sc.src = 'montador.js?v=20261203c';
       sc.onload = ok; sc.onerror = () => { carregandoMontador = null; falha(new Error('Não foi possível abrir o montador de provas. Atualize a página (Ctrl+F5).')); };
       document.head.appendChild(sc);
     });
@@ -103,7 +103,7 @@ async function testarArquivo(itemId) {
     else direto = { arte: null, motivo: pend.length > 1 ? 'Este item tem mais de uma arte em andamento: use o caminho normal (arte por arte).'
                                                      : 'Este item não tem arte em andamento.' };
     if (direto.arte && item.urgencia && item.urgencia.digital && item.urgencia.digital.digital)
-      direto = { arte: null, motivo: 'Item na impressão digital: a folha montada (A4/SRA3) é feita pela designer. Use o caminho normal.' };
+      direto = { arte: null, motivo: 'Item na impressão digital: a folha montada (A4/SRA3) é feita pelo designer. Use o caminho normal.' };
   }
   if (await carregarMontador()) window.abrirMontador(null, { teste: true, item, direto, aoUsar: usarArquivoCliente });
 }
@@ -111,7 +111,7 @@ async function testarArquivo(itemId) {
 async function usarArquivoCliente(arte, files, conf, aoProgresso) {
   let confirmarDesigner = false;
   if (arte.situacao !== 'a_fazer') {
-    if (!(await confirmar(`${arte.designer_nome || 'A designer'} já começou esta arte. Usar o arquivo do cliente encerra a arte sem pagamento à designer. Continuar?`, 'Usar o arquivo do cliente'))) return null;
+    if (!(await confirmar(`${arte.designer_nome || 'O designer'} já começou esta arte. Usar o arquivo do cliente encerra a arte sem pagamento ao designer. Continuar?`, 'Usar o arquivo do cliente'))) return null;
     confirmarDesigner = true;
   }
   const ids = [];
@@ -238,10 +238,10 @@ function caixaAlteracao(a) {
   const txt = bruto.replace(/^(Alteração no material|Material ajustado pelo vendedor|Arte devolvida): (pela pré-impressão( \(URGENTE\))? — )?/, '');
   return `<div class="caixa-alteracao"><div class="tit">${titulo}</div>${txt ? `<div class="txt">${esc(txt)}</div>` : ''}${alt.em ? `<div class="small muted" style="margin-top:4px">${dataHora(alt.em)}</div>` : ''}</div>`;
 }
-// Item na digital: a designer monta a cartela na folha (SRA3 ou A4)
+// Item na digital: o designer monta a cartela na folha (SRA3 ou A4)
 function linhaGabaritoDigital(u) {
   const l = u && u.digital && u.digital.digital && u.gabarito_digital; if (!l || !l.length) return '';
-  return `<div class="small" style="margin-top:4px">${badge('Digital', 'b-digital')} <span class="muted">a designer monta a cartela na folha:</span> ${l.map(g => `<b>${esc(g.nome)}</b>${g.url ? ` · <a href="${esc(g.url)}" target="_blank" rel="noopener">abrir</a>` : ''}`).join(' · ')}</div>`;
+  return `<div class="small" style="margin-top:4px">${badge('Digital', 'b-digital')} <span class="muted">o designer monta a cartela na folha:</span> ${l.map(g => `<b>${esc(g.nome)}</b>${g.url ? ` · <a href="${esc(g.url)}" target="_blank" rel="noopener">abrir</a>` : ''}`).join(' · ')}</div>`;
 }
 function linhaGabaritoCurta(u) {
   if (!u) return '';
@@ -271,21 +271,21 @@ function passoArteAcoes(a, modo, podeMexer) {
     if (a.item_id && naArte && s !== 'cancelada') mais.push(B('Enviar arquivo', `modalEnviarArteDesigner('${id}')`));
   } else {
     const comDesigner = a.designer_nome ? ` (${esc(a.designer_nome)})` : '';
-    if (!a.designer_id && ['a_fazer', 'em_criacao', 'em_alteracao'].includes(s)) texto = 'Arte sem designer: escolha a designer do pedido.';
-    else if (s === 'a_fazer') texto = `Com a designer${comDesigner}: ainda não começou.`;
-    else if (s === 'em_criacao' || s === 'em_alteracao') texto = `Com a designer${comDesigner}: fazendo a arte.`;
+    if (!a.designer_id && ['a_fazer', 'em_criacao', 'em_alteracao'].includes(s)) texto = 'Arte sem designer: escolha o designer do pedido.';
+    else if (s === 'a_fazer') texto = `Com o designer${comDesigner}: ainda não começou.`;
+    else if (s === 'em_criacao' || s === 'em_alteracao') texto = `Com o designer${comDesigner}: fazendo a arte.`;
     else if (s === 'aguardando_cliente') { texto = 'A prova está com o cliente.';
       if (podeMexer) bot.push(B('Cliente aprovou', `arteSituacao('${id}','aprovada')`), B('Cliente pediu alteração', `modalAlteracaoCliente('${id}')`)); }
-    else if (s === 'pausada') { texto = 'O cliente pediu mudança no material. Ajuste o item no pedido e devolva para a designer.';
-      if (podeMexer) bot.push(B('Material ajustado · devolver para a designer', `arteSituacao('${id}','em_alteracao',2)`, 1)); }
-    else if (s === 'aprovada') texto = `Aprovado pelo cliente. A designer${comDesigner} vai fechar o arquivo para impressão.`;
+    else if (s === 'pausada') { texto = 'O cliente pediu mudança no material. Ajuste o item no pedido e devolva para o designer.';
+      if (podeMexer) bot.push(B('Material ajustado · devolver para o designer', `arteSituacao('${id}','em_alteracao',2)`, 1)); }
+    else if (s === 'aprovada') texto = `Aprovado pelo cliente. O designer${comDesigner} vai fechar o arquivo para impressão.`;
     else if (s === 'pronta') {
       if (a.item_status === 'arte_aprovada' && podeStatus('pre_impressao')) { texto = 'Arquivo pronto para impressão. Confira e envie.'; bot.push(B('Enviar para pré-impressão', `enviarPreImpressao('${a.item_id}')`, 1)); }
       else texto = naArte ? 'Arquivo pronto para impressão.' : 'Arquivo pronto. O item já está na pré-impressão ou adiante.'; }
     else if (s === 'resolvida_vendedor') texto = 'Resolvida pelo vendedor.';
     if (podeMexer) {
       if (podeMontarProva(a) && a.designer_id) mais.push(B(s === 'aguardando_cliente' ? 'Nova versão da prova' : 'Montar prova', `montarProva('${id}')`));
-      if ((s === 'aprovada' || s === 'pronta') && naArte) mais.push(B('Devolver para a designer', `arteSituacao('${id}','em_alteracao',1)`));
+      if ((s === 'aprovada' || s === 'pronta') && naArte) mais.push(B('Devolver para o designer', `arteSituacao('${id}','em_alteracao',1)`));
       if (['a_fazer', 'em_criacao', 'em_alteracao', 'aguardando_cliente', 'pausada', 'aprovada'].includes(s)) {
         mais.push(B('Editar', `modalArteEditar('${id}')`), B('Resolvida pelo vendedor', `arteResolverVendedor('${id}')`)); }
     } else bot = [];
@@ -294,7 +294,7 @@ function passoArteAcoes(a, modo, podeMexer) {
   if (!d && a.item_id) mais.push(B('Testar arquivo do cliente', `testarArquivo('${a.item_id}')`));
   return { texto, bot, mais };
 }
-// Nome do modelo: a designer no modelo dela; vendedor/Diretor quando podem mexer na arte (o banco confere de novo)
+// Nome do modelo: o designer no modelo dele; vendedor/Diretor quando podem mexer na arte (o banco confere de novo)
 function podeNomearModelo(a, modo, podeMexer) {
   if (a.situacao === 'cancelada' || !ITEM_NA_ARTE.includes(a.item_status)) return false;
   return modo === 'designer' ? a.designer_id === S.usuario.id : podeMexer && (pode('cria_pedidos') || gerenciaArtes());
@@ -309,7 +309,7 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-modelo-nome]')) { e.preventDefault(); e.target.blur(); }
 });
-// Quantidade e nome dos modelos: um ouvinte só, para a tela do pedido e o painel da designer
+// Quantidade e nome dos modelos: um ouvinte só, para a tela do pedido e o painel do designer
 document.addEventListener('change', async e => {
   const q = e.target.closest && e.target.closest('[data-qtd-artes]');
   if (q) {
@@ -334,11 +334,11 @@ function blocoMaterialArte(as, modo, o = {}) {
       <h3 style="font-size:16px;font-weight:700;margin:0">${esc(it.item_descricao)} <span class="small muted" style="font-weight:400">${it.quantidade ? num(it.quantidade) + ' un' : ''}</span></h3>
       <div>${urg ? badge('URGENTE', 'b-vermelho') : ''}${modo !== 'designer' && as.some(a => a.falta_pagamento) ? ' ' + badge('Falta pagamento', 'b-ambar') : ''}${seloConferencia(u && u.conferencia)}</div></div>
     ${linhaGabaritoCurta(u)}
-    ${as.length > 1 && as.some(a => a.valor != null) ? `<div class="small muted" style="margin-top:4px">${as.length} modelos · ${brl(as.reduce((s, a) => s + Number(a.valor || 0), 0))} para a designer</div>` : ''}
+    ${as.length > 1 && as.some(a => a.valor != null) ? `<div class="small muted" style="margin-top:4px">${as.length} modelos · ${brl(as.reduce((s, a) => s + Number(a.valor || 0), 0))} para o designer</div>` : ''}
     ${it.item_observacao ? `<div class="small" style="margin-top:6px"><span class="muted">Observação do item${as.length > 1 ? ' (vale para todos os modelos)' : ''}:</span> ${esc(it.item_observacao)}</div>` : ''}
     ${[...as].sort((x, y) => (x.modelo_num || 99) - (y.modelo_num || 99)).map((a, k) => { const ac = passoArteAcoes(a, modo, podeMexer);
       const nomeia = as.length > 1 && podeNomearModelo(a, modo, podeMexer);
-      return `<div>${as.length > 1 ? `<div class="small" style="margin-top:12px;font-weight:600">Modelo ${a.modelo_num || k + 1} de ${as.length}${a.modelo_nome ? ' · ' + esc(a.modelo_nome) : ''}${a.incluida_pela_designer && modo !== 'designer' ? ' ' + badge('incluído pela designer', 'b-ambar') : ''}
+      return `<div>${as.length > 1 ? `<div class="small" style="margin-top:12px;font-weight:600">Modelo ${a.modelo_num || k + 1} de ${as.length}${a.modelo_nome ? ' · ' + esc(a.modelo_nome) : ''}${a.incluida_pela_designer && modo !== 'designer' ? ' ' + badge('incluído pelo designer', 'b-ambar') : ''}
           ${nomeia ? `<a href="#" class="small" style="font-weight:400;margin-left:6px" data-nomear="${a.id}">${a.modelo_nome ? 'trocar nome' : 'dar nome'}</a>
             <span class="hidden" data-nomear-box="${a.id}" style="font-weight:400;margin-left:6px"><input type="text" maxlength="60" value="${esc(a.modelo_nome || '')}" placeholder="Ex.: Dra. Ana · aparece para o cliente" style="max-width:240px;font-size:12px;padding:3px 6px" data-modelo-nome="${a.id}"></span>` : ''}</div>` : ''}
         ${passosArte(a)}
@@ -382,13 +382,13 @@ async function arteSituacao(id, situacao, pedeObs) {
   try { await api('arte_situacao', { id, situacao, obs: obs ? obs.trim() : null }); toast('Arte atualizada.'); recarregar(); }
   catch (e) { toast(e.message, true); }
 }
-// O cliente só escreve; quem decide se é alteração na arte ou no material é a designer (ou o vendedor).
+// O cliente só escreve; quem decide se é alteração na arte ou no material é o designer (ou o vendedor).
 function modalAlteracaoCliente(id, soMaterial) {
   const a = (S.vistaAtual?.artes || []).find(x => x.id === id) || {};
   const m = abrirModal({ titulo: soMaterial ? 'Pausar: alteração no material' : 'Cliente pediu alteração', corpo: `
     ${soMaterial ? '' : `<div class="campo">Que tipo de alteração?
       <label class="caixa-linha" style="margin-top:6px"><input type="radio" name="tipo-alt" value="em_alteracao" checked>
-        <span><b>Na arte</b><br><span class="small muted">Texto, cor, layout, foto… A arte volta para <b>Em andamento</b> com a designer.</span></span></label>
+        <span><b>Na arte</b><br><span class="small muted">Texto, cor, layout, foto… A arte volta para <b>Em andamento</b> com o designer.</span></span></label>
       <label class="caixa-linha" style="margin-top:6px"><input type="radio" name="tipo-alt" value="pausada">
         <span><b>No material</b><br><span class="small muted">Quantidade, tamanho, papel, acabamento… A arte fica <b>Pausada</b> e vai para o vendedor ajustar o pedido.</span></span></label></div>`}
     ${soMaterial ? '<p class="small muted" style="margin:0">A arte fica <b>Pausada · com o vendedor</b>. Quando ele ajustar o pedido, devolve para você.</p>' : ''}
@@ -404,7 +404,7 @@ function modalAlteracaoCliente(id, soMaterial) {
       toast(para === 'pausada' ? 'Arte pausada. O vendedor foi avisado.' : 'Arte de volta para Em andamento.'); recarregar(); } catch (e) {}
   };
 }
-// Fechar a arte = enviar o arquivo para impressão. É aqui que a designer passa a receber pela arte.
+// Fechar a arte = enviar o arquivo para impressão. É aqui que o designer passa a receber pela arte.
 function modalFecharArte(id) {
   const a = (S.vistaAtual?.artes || []).find(x => x.id === id); if (!a) return;
   // item na digital: o arquivo para impressão é a folha montada (A4 22×32 ou SRA3 32×45); gabarito "cabe na área" (apostila) não precisa
@@ -468,7 +468,7 @@ async function enviarPreImpressao(ids) {
   catch (e) {}
 }
 async function arteResolverVendedor(id) {
-  const ok = confirm('Marcar esta arte como resolvida pelo vendedor? Ela sai da fila da designer e não gera pagamento para ela.');
+  const ok = confirm('Marcar esta arte como resolvida pelo vendedor? Ela sai da fila do designer e não gera pagamento para ele.');
   if (!ok) return;
   const fazer = async (confirmar) => {
     const r = await api('arte_resolver_vendedor', confirmar ? { id, confirmar: true } : { id });
@@ -508,9 +508,9 @@ function modalArteEditar(id) {
     titulo: `Arte · ${a.item_descricao}`, corpo: `
     <form id="f-arte-ed" class="grade">
       <label class="campo">Tipo de arte<select name="tipo">${arteTipos().map(t => `<option value="${esc(t.codigo)}" ${a.tipo === t.codigo ? 'selected' : ''}>${esc(t.nome)}${t.valor != null ? ' — ' + brl(t.valor) : ''}</option>`).join('')}</select></label>
-      <label class="campo">Instruções para a designer<textarea name="instrucoes" rows="3">${esc(a.instrucoes || '')}</textarea></label>
+      <label class="campo">Instruções para o designer<textarea name="instrucoes" rows="3">${esc(a.instrucoes || '')}</textarea></label>
       <label class="caixa-linha"><input type="checkbox" name="urgente" ${a.urgente ? 'checked' : ''}>
-        <span><b>Arte urgente</b><br><span class="small muted">Vai para o topo da fila da designer.</span></span></label>
+        <span><b>Arte urgente</b><br><span class="small muted">Vai para o topo da fila do designer.</span></span></label>
     </form>`, rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   m.el.querySelector('[data-s]').onclick = async () => {
@@ -530,7 +530,7 @@ async function modalConversaArte(id) {
   const m = abrirModal({
     titulo: `Conversa · ${r.arte.item_descricao}`, corpo: `
     <div style="max-height:46vh;overflow:auto;margin-bottom:12px">${msgs.length ? msgs.map(linha).join('') : '<p class="small muted">Nenhuma mensagem ainda.</p>'}</div>
-    <label class="campo">Nova mensagem<textarea id="msg-arte" rows="3" placeholder="Para o vendedor ou para a designer"></textarea></label>`,
+    <label class="campo">Nova mensagem<textarea id="msg-arte" rows="3" placeholder="Para o vendedor ou para o designer"></textarea></label>`,
     rodape: `<button class="btn" data-v>Fechar</button><button class="btn prim" data-s>Enviar</button>` });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   m.el.querySelector('[data-s]').onclick = async () => {
@@ -540,7 +540,7 @@ async function modalConversaArte(id) {
   };
 }
 
-// A designer envia o arquivo direto do card: material do cliente, prova ou arte final.
+// O designer envia o arquivo direto do card: material do cliente, prova ou arte final.
 function modalEnviarArteDesigner(arteId) {
   const a = (S.vistaAtual?.artes || []).find(x => x.id === arteId); if (!a) return;
   const m = abrirModal({ titulo: `Enviar arquivo · ${a.item_descricao}`, corpo: `
@@ -576,7 +576,7 @@ function modalEnviarArteDesigner(arteId) {
   };
 }
 
-/* ---------- painel da designer ---------- */
+/* ---------- painel do designer ---------- */
 rota('minhas-artes', async (_p, el) => {
   S.cache.voltarArte = 'minhas-artes';
   definirTopoEm(el, 'Minhas artes', `<button class="btn" onclick="recarregar()">Atualizar</button>`);
@@ -650,7 +650,7 @@ rota('meus-pagamentos', async (_p, el) => {
       <div class="cartao-num"><span class="n num">${brl(r.total)}</span><span class="muted small">Total no período</span></div>
       <div class="cartao-num"><span class="n num">${r.quantidade}</span><span class="muted small">Artes aprovadas</span></div>
     </div>
-    <p class="small muted">Período de ${data(r.de)} a ${data(r.ate)}. Conta a arte feita pela designer quando ela entrega o arquivo pronto para impressão.</p>
+    <p class="small muted">Período de ${data(r.de)} a ${data(r.ate)}. Conta a arte feita pelo designer quando ele entrega o arquivo pronto para impressão.</p>
     ${sem.length ? sem.map(s => `
       <div class="painel">
         <div class="painel-cab"><h2 style="margin:0">Semana de ${data(s.semana)} ${soPainelArte() ? '' : tagPessoa(s.designer_nome, (S.base?.designers || []).find(d => d.id === s.designer_id)?.cor)}</h2>
@@ -754,7 +754,7 @@ async function preencherArtesPedido(el, p) {
           <button class="btn peq" onclick="alternarSemArte('${i.id}',true)">Não precisa de arte</button></div>` : '';
       return blocoMaterialArte(as, 'interno', { podeMexer: podeMexer && p.status !== 'cancelado', extraItem: extra });
     }).join('') : '<p class="small muted" style="margin:0">Nenhum item ativo.</p>'}
-    <div style="margin-top:10px">${blocoExp('ajuda-artes', 'Como funciona', '<p class="small muted" style="margin:0">O item sai da etapa de arte quando todos os modelos (artes) dele tiverem o arquivo pronto para impressão. Cada modelo tem prova e aprovação próprias. Arte final enviada pelo vendedor marca a arte como resolvida por ele, sem pagamento à designer.</p>', false, 'leve')}</div>`;
+    <div style="margin-top:10px">${blocoExp('ajuda-artes', 'Como funciona', '<p class="small muted" style="margin:0">O item sai da etapa de arte quando todos os modelos (artes) dele tiverem o arquivo pronto para impressão. Cada modelo tem prova e aprovação próprias. Arte final enviada pelo vendedor marca a arte como resolvida por ele, sem pagamento ao designer.</p>', false, 'leve')}</div>`;
 
   const sel = alvo.querySelector('#des-pedido');
   if (sel) sel.onchange = async () => {
@@ -788,7 +788,7 @@ function filaArteCliente(p) {
   f.modal.el.querySelectorAll('[data-tac]').forEach(b => b.onclick = () => testarArquivo(b.dataset.tac));
 }
 async function alternarSemArte(itemId, valor) {
-  if (valor && !confirm('Marcar que este item não precisa de arte? Ele não aparece para a designer e não gera pagamento.')) return;
+  if (valor && !confirm('Marcar que este item não precisa de arte? Ele não aparece para o designer e não gera pagamento.')) return;
   try { await api('item_sem_arte', { item_id: itemId, sem_arte: valor }); toast('Item atualizado.'); recarregar(); }
   catch (e) { toast(e.message, true); }
 }

@@ -10,7 +10,7 @@ rota('inicio', async (_p, el) => {
     <div class="etapas">${ETAPAS.map(([k, n]) => `
       <button class="${qtd(k) ? 'tem' : ''}" onclick="irPedidos('${k}')"><span class="n num">${qtd(k)}</span><span class="t">${esc(n)}</span></button>`).join('')}
     </div>
-    ${(r.artes_pausadas || []).map(x => `<a class="alerta erro" href="#/pedido/${x.pedido_id}" style="display:block;margin-top:16px;text-decoration:none"><b>Arte pausada · pedido ${esc(x.pedido_numero)}</b> · ${esc(x.item || '')} — ${esc(x.texto || 'o cliente pediu alteração no material')}. Ajuste o pedido e devolva para a designer.</a>`).join('')}
+    ${(r.artes_pausadas || []).map(x => `<a class="alerta erro" href="#/pedido/${x.pedido_id}" style="display:block;margin-top:16px;text-decoration:none"><b>Arte pausada · pedido ${esc(x.pedido_numero)}</b> · ${esc(x.item || '')} — ${esc(x.texto || 'o cliente pediu alteração no material')}. Ajuste o pedido e devolva para o designer.</a>`).join('')}
     ${(r.orcamentos_aceitos || []).map(o => `<a class="alerta" href="#/orcamento/${o.id}" style="display:block;margin-top:16px;text-decoration:none;color:var(--grafite);background:var(--verde-bg)"><b>Orçamento ${esc(o.numero)} aprovado pelo cliente</b> · ${esc(o.cliente || '')} — aprovado por ${esc(o.aprovado_por || '')} em ${dataHoraLonga(o.aprovado_em)}${o.vendedor ? ` · vendedor ${esc(o.vendedor)}` : ''}. ${o.cadastro_pendente ? 'O cliente enviou o cadastro: confira o cadastro e depois transforme em pedido.' : 'Abra para transformar em pedido.'}</a>`).join('')}
     ${(r.pendencias_producao || []).map(x => `<a class="alerta" href="#/pedido/${x.pedido_id}" style="display:block;margin-top:16px;text-decoration:none;color:inherit"><b>${x.tipo === 'cancelamento' ? 'Pedido de cancelamento de item' : 'Troca de arte para confirmar'}</b> · pedido ${esc(x.pedido_numero)} · ${esc(x.item || '')} — pedido por ${esc(x.quem || '')}. Abra o pedido para confirmar ou recusar.</a>`).join('')}
     ${r.cadastros_link ? `<a class="alerta" href="#/clientes" style="display:block;margin-top:16px;text-decoration:none;color:inherit"><b>Cadastros pelo link:</b> ${r.cadastros_link} ${r.cadastros_link > 1 ? 'clientes enviaram' : 'cliente enviou'} o cadastro e ${r.cadastros_link > 1 ? 'aguardam' : 'aguarda'} conferência em Clientes.</a>` : ''}
@@ -638,7 +638,7 @@ function repetirPedido(pedido, comArtes = false) {
   descartarVista('novo');
   if (chaveRota() === 'novo') rotear(); else location.hash = '#/novo';
 }
-const TXT_REPETIR = n => `<p class="small muted" style="margin:0"><b>Apenas copiar os produtos:</b> itens, valores, entrega e observações. A arte é feita de novo pela designer.<br>
+const TXT_REPETIR = n => `<p class="small muted" style="margin:0"><b>Apenas copiar os produtos:</b> itens, valores, entrega e observações. A arte é feita de novo pelo designer.<br>
   <b>Repetir tudo, inclusive as artes:</b> o mesmo, e ao criar o pedido as artes finais do pedido ${esc(n)} são copiadas para os itens novos. Os itens seguem para a pré-impressão quando houver pagamento (ou autorização).</p>`;
 // botão "Repetir pedido" na tela do pedido: escolhe se leva as artes
 function escolherRepeticao(pedido) {
@@ -674,7 +674,7 @@ async function copiarArtesRepetidas(pedidoId, numeroOrigem, origens) {
   if (!semArte.length && !erros.length) { if (msg) toast(msg); return; }
   const m = abrirModal({ titulo: `Artes do pedido ${numeroOrigem}`, corpo: `
     ${msg ? `<p style="margin:0 0 10px">${esc(msg)}</p>` : ''}
-    ${semArte.length ? `<p style="margin:0 0 6px"><b>Sem arte final no pedido ${esc(numeroOrigem)}</b> (a arte segue com a designer):</p><ul style="margin:0 0 10px">${semArte.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    ${semArte.length ? `<p style="margin:0 0 6px"><b>Sem arte final no pedido ${esc(numeroOrigem)}</b> (a arte segue com o designer):</p><ul style="margin:0 0 10px">${semArte.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     ${erros.length ? `<p style="margin:0 0 6px;color:var(--vermelho)"><b>Não foi possível copiar:</b></p><ul style="margin:0 0 10px">${erros.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
       <p class="small muted" style="margin:0">Use "Trazer arte de outro pedido" no bloco Arquivos de arte para tentar de novo.</p>` : ''}`,
     rodape: '<button class="btn prim" data-v>Entendi</button>' });

@@ -5,7 +5,7 @@
    mostra as linhas de corte e segurança (só para a equipe) e gera a PROVA do cliente:
    um PDF só (frente, verso, faca… em páginas), sem sangria, com marca d'água "PROVA — não use para impressão"
    e o logo da GVH. A prova sobe para o Drive do pedido (tipo "prova") e fica registrada na arte (versão).
-   (14/10) A designer escolhe se está mandando só a prova ou já a ARTE PRONTA PARA IMPRESSÃO: nesse caso o
+   (14/10) O designer escolhe se está mandando só a prova ou já a ARTE PRONTA PARA IMPRESSÃO: nesse caso o
    arquivo original sobe junto (tipo "producao") e, quando o cliente aprovar, a arte já fica pronta.
    (15/10) Páginas com papel: Faca (a linha de corte aparece sobre a frente e, espelhada, sobre o verso) e
    Verniz da frente/verso (a área do verniz aparece com brilho). As máscaras de verniz vão no fim do PDF da prova
@@ -16,7 +16,7 @@
    (19/10) Papéis "Máscara de branco da frente/verso" (adesivos 5 cores, resinado, transparente): ficam fora da prova.
    (19/10) Gabarito "cabe na área" (regras.modo = area: impressão digital A4/SRA3 — o arquivo precisa caber na área útil,
    em pé ou deitado); avisos de tamanho máximo e resolução recomendada no tamanho livre (lona, faixa e banner);
-   item com selo Digital: na arte pronta para impressão, a designer anexa a FOLHA MONTADA (A4 22×32 ou SRA3 32×45),
+   item com selo Digital: na arte pronta para impressão, o designer anexa a FOLHA MONTADA (A4 22×32 ou SRA3 32×45),
    que vai como arquivo de impressão; a prova do cliente continua sendo a peça.
    (20/10) Tamanho errado: a arte NÃO é ajustada — entra na escala real, no centro da área pedida (sobra branco ou sai cortada).
    (20/10) Tamanho livre: a largura e a altura finais (cm) são obrigatórias; o arquivo é conferido com essa medida
@@ -218,10 +218,10 @@
       r.avisos.push({ nivel: 'amarelo', txt: `Lado menor de ${cm(menor)} cm: passa do máximo de banner e faixa (${cm(rg.lado_menor_max_mm)} cm). Só em lona (sem emenda até ${cm(rg.lado_menor_emenda_mm || 3000)} cm).` });
     if (Array.isArray(rg.dpi_recomendado) && rg.dpi_recomendado.length) {
       const f = rg.dpi_recomendado.find(x => !x.ate_mm || maior <= x.ate_mm + TOL);
-      if (f) r.avisos.push({ nivel: 'verde', txt: `Resolução recomendada para ${cm(maior)} cm no lado maior: ${f.dpi} dpi (só recomendação; a designer decide se serve).` });
+      if (f) r.avisos.push({ nivel: 'verde', txt: `Resolução recomendada para ${cm(maior)} cm no lado maior: ${f.dpi} dpi (só recomendação; o designer decide se serve).` });
     }
   }
-  // Folhas da máquina digital (Konica): a folha montada pela designer tem de ter um destes tamanhos (em pé ou deitada)
+  // Folhas da máquina digital (Konica): a folha montada pelo designer tem de ter um destes tamanhos (em pé ou deitada)
   const FOLHAS_DIGITAL = [['A4 (formato 9)', 220, 320], ['SRA3', 320, 450]];
   function folhaDigital(w, h) {
     return FOLHAS_DIGITAL.find(([, a, b]) => (perto(w, a) && perto(h, b)) || (perto(w, b) && perto(h, a))) || null;
@@ -530,7 +530,7 @@
       rodape: `<button class="btn" data-v style="margin-right:auto">Fechar</button>${teste ? (direto && direto.arte ? '<span class="small muted" id="mt-dst"></span><button class="btn prim" data-direto disabled>Usar este arquivo e enviar para a pré-impressão</button>' : '') : '<button class="btn prim" data-enviar disabled>Enviar prova ao cliente</button>'}` });
     const $m = sel => m.el.querySelector(sel);
     $m('[data-v]').onclick = m.fechar;
-    // item na digital: a folha montada só aparece quando a designer manda a arte pronta para impressão
+    // item na digital: a folha montada só aparece quando o designer manda a arte pronta para impressão
     let folha = null;
     if ($m('#mt-dig')) {
       const mostrarDig = () => { $m('#mt-dig').style.display = (m.el.querySelector('[name=mt-tipo]:checked') || {}).value === 'final' ? '' : 'none'; };
@@ -603,7 +603,7 @@
       montar();
     }
 
-    // papel de cada página (o que a designer marcou no montador), na ordem dos arquivos
+    // papel de cada página (o que o designer marcou no montador), na ordem dos arquivos
     function papeisDosArquivos(arqs) {
       return arqs.flatMap(f => paginas.filter(p => p.file === f).sort((x, y) => (x.pagina || 0) - (y.pagina || 0)).map(p => p.papel || 'extra'));
     }
@@ -668,7 +668,7 @@
           ${paginas.some(p => /^branco_/.test(p.papel)) ? '<div class="mt-av verde">Máscara de branco: fica no arquivo de impressão e não aparece na prova do cliente.</div>' : ''}
           ${(g.ordem || []).includes('faca') && !pFaca ? '<div class="mt-av amarelo">Este gabarito tem faca, mas nenhuma página foi marcada como <b>Faca</b>: o cliente não vai ver a linha de corte.</div>' : ''}
           ${(g.ordem || []).some(x => x.startsWith('verniz')) && !pVF && !pVV ? '<div class="mt-av amarelo">Este gabarito tem verniz, mas nenhuma página foi marcada como <b>Verniz</b>: o cliente não vai ver onde vai o verniz.</div>' : ''}
-          ${teste ? `<p class="small" style="margin:8px 0 0">${tamErrado ? `<b>O arquivo não está no tamanho ${g.modo === 'livre' ? 'informado' : 'do gabarito'}.</b>`+' Peça um novo arquivo ao cliente ou passe para a designer ajustar.' : avisos.length ? 'Confira os avisos acima antes de liberar.' : '<b>O arquivo está dentro do gabarito.</b>'}${!tamErrado && direto && direto.arte ? ' Se estiver tudo certo, use <b>"Usar este arquivo e enviar para a pré-impressão"</b>: a arte fica resolvida pelo vendedor, sem passar pela designer.' : ''}</p>
+          ${teste ? `<p class="small" style="margin:8px 0 0">${tamErrado ? `<b>O arquivo não está no tamanho ${g.modo === 'livre' ? 'informado' : 'do gabarito'}.</b>`+' Peça um novo arquivo ao cliente ou passe para o designer ajustar.' : avisos.length ? 'Confira os avisos acima antes de liberar.' : '<b>O arquivo está dentro do gabarito.</b>'}${!tamErrado && direto && direto.arte ? ' Se estiver tudo certo, use <b>"Usar este arquivo e enviar para a pré-impressão"</b>: a arte fica resolvida pelo vendedor, sem passar pelo designer.' : ''}</p>
             ${direto && !direto.arte && direto.motivo ? `<div class="mt-av amarelo">${esc(direto.motivo)}</div>` : ''}` : `<p class="small" style="margin:6px 0 0">A prova vai num <b>PDF só</b> com ${1 + (ve ? 1 : 0) + extras.length} ${1 + (ve ? 1 : 0) + extras.length === 1 ? 'página' : 'páginas'}: frente${ve ? ', verso' : ''}${extras.length ? ` e ${extras.length} ${extras.length === 1 ? 'outra página' : 'outras páginas'}` : ''}${pVF || pVV ? ', mais a máscara de verniz no fim (vira o brilho no link)' : ''}.</p>`}`;
         const figs = res.querySelectorAll('.mt-conf figure');
         figs[0].appendChild(confF); if (confV) figs[1].appendChild(confV);
