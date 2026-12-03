@@ -14,6 +14,8 @@ const fmtLinha = l => { const d = soDigitos(l);
   if (d.length === 47) return d.replace(/^(\d{5})(\d{5})(\d{5})(\d{6})(\d{5})(\d{6})(\d)(\d{14})$/, '$1.$2 $3.$4 $5.$6 $7 $8');
   if (d.length === 48) return d.replace(/^(\d{12})(\d{12})(\d{12})(\d{12})$/, '$1 $2 $3 $4');
   return d; };
+// selo da repetição: "Parcela 3/10" ou "Mensal"
+const seloRepete = (c, longo) => c.parcelas ? badge(`Parcela ${c.parcela}/${c.parcelas}`, 'b-azul') : c.recorrente ? badge(longo ? 'Repete todo mês' : 'Mensal', 'b-azul') : '';
 const linkBoleto = c => c.arquivo_drive_id && /^[A-Za-z0-9_-]{10,}$/.test(c.arquivo_drive_id)
   ? `https://drive.google.com/file/d/${c.arquivo_drive_id}/view` : '';
 
@@ -82,7 +84,7 @@ rota('contas-pagar', async (_p, el) => {
         Quando o pagamento aparece no extrato do Inter com o mesmo código de barras, a conta vira <b>paga</b> sozinha e a saída já entra na conta do plano escolhida (não vai para "Classificar").
         Conta paga por Pix, transferência ou débito automático também vira paga sozinha quando o extrato traz uma saída para o <b>mesmo CPF/CNPJ</b> de quem recebe, com o <b>mesmo valor</b> e até 5 dias do vencimento (por isso vale preencher o CPF/CNPJ).
         Conta cujo valor ainda não se sabe (luz, comissão…) entra como <b>prevista</b>, com o valor aproximado; quando o valor certo chega, é só lançar: ele entra no lugar da prevista do mesmo beneficiário (até 20 dias de diferença no vencimento).
-        Marcando "Repete todo mês", ao pagar nasce a prevista do mês seguinte. Conta paga de outro jeito: use "Marcar como paga" e, se quiser, escolha a saída do extrato.
+        Em "Repetição": "Todo mês, sem fim" faz nascer a conta do mês seguinte ao pagar; "Parcelado" (ex.: parcela 3 de 10) faz nascer a próxima parcela até a última. Conta paga de outro jeito: use "Marcar como paga" e, se quiser, escolha a saída do extrato.
         Nada é apagado: cancelar guarda o motivo.</p>`, false, 'leve')}
     </div>`;
   $('#cp-nova').onclick = () => modalContaPagar();
@@ -117,7 +119,7 @@ function tabelaContasPagar(cs, previstas) {
     <thead><tr><th>Vence</th><th>Quem recebe</th><th>Conta</th><th class="dir">${previstas ? 'Previsto' : 'Valor'}</th><th></th></tr></thead>
     <tbody>${cs.map(c => `<tr>
       <td class="num">${data(c.vencimento)}</td>
-      <td><b>${esc(c.beneficiario)}</b>${c.recorrente ? ' ' + badge('Mensal', 'b-azul') : ''}${c.situacao === 'a_conferir' ? ' ' + badge('A conferir', 'b-azul') : ''}
+      <td><b>${esc(c.beneficiario)}</b> ${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A conferir', 'b-azul') : ''}
         <div class="small muted">${esc([FORMAS_CP[c.forma] || '', c.descricao].filter(Boolean).join(' · '))}</div></td>
       <td class="small">${c.conta_id ? esc(nomeConta(c.conta_id)) : '<span class="muted">sem conta</span>'}</td>
       <td class="dir num">${brl(c.valor)}</td>
@@ -135,7 +137,7 @@ function verContaPagar(id) {
   const aberta = ['prevista', 'a_conferir', 'a_pagar'].includes(c.situacao);
   const linha = (rot, v) => v ? `<tr><td class="muted small" style="width:130px">${esc(rot)}</td><td>${v}</td></tr>` : '';
   const m = abrirModal({ titulo: c.beneficiario, largo: true, corpo: `
-    <p style="margin:0 0 10px">${badge(...SITUACAO_CP[c.situacao])}${c.recorrente ? ' ' + badge('Repete todo mês', 'b-azul') : ''}</p>
+    <p style="margin:0 0 10px">${badge(...SITUACAO_CP[c.situacao])} ${seloRepete(c, true)}</p>
     <table><tbody>
       ${linha('Valor', `<b class="num">${brl(c.valor)}</b>${c.situacao === 'prevista' ? ' <span class="small muted">(aproximado)</span>' : ''}`)}
       ${linha('Vencimento', esc(data(c.vencimento)))}
@@ -204,7 +206,15 @@ async function modalContaPagar(c) {
       <label class="campo">Centro de custo<select id="cpf-centro">${optsCentros(c.centro_id, 'O da conta')}</select></label>
     </div>
     <label class="campo">Descrição<input type="text" id="cpf-desc" maxlength="200" value="${esc(c.descricao || '')}" placeholder="Opcional (ex.: luz de novembro)"></label>
-    <label class="check"><input type="checkbox" id="cpf-rec" ${c.recorrente ? 'checked' : ''}> Repete todo mês (ao pagar, já nasce a prevista do mês seguinte)</label>
+    <div class="linha-form" style="align-items:flex-end;flex-wrap:wrap">
+      <label class="campo" style="max-width:240px">Repetição<select id="cpf-rep">
+        <option value="nao">Não repete</option>
+        <option value="mensal" ${c.recorrente && !c.parcelas ? 'selected' : ''}>Todo mês, sem fim</option>
+        <option value="parcelado" ${c.parcelas ? 'selected' : ''}>Parcelado</option></select></label>
+      <label class="campo cpf-parc" style="max-width:110px">Parcela<input type="number" min="1" max="360" step="1" id="cpf-parc" value="${esc(c.parcela ?? '1')}"></label>
+      <label class="campo cpf-parc" style="max-width:110px">de<input type="number" min="2" max="360" step="1" id="cpf-parcs" value="${esc(c.parcelas ?? '')}"></label>
+    </div>
+    <p class="small muted" id="cpf-rep-info" style="margin:-4px 0 10px"></p>
     ${blocoExp('cpf-mais', 'Observação', `<label class="campo">Observação<input type="text" id="cpf-obs" maxlength="500" value="${esc(c.observacao || '')}"></label>`, !!c.observacao, 'leve')}`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
   const q = s => m.el.querySelector(s);
@@ -220,6 +230,16 @@ async function modalContaPagar(c) {
     q('#cpf-pix-c').classList.toggle('hidden', forma.value !== 'pix');
   };
   prev.onchange = ajustarForma; forma.onchange = ajustarForma; ajustarForma();
+  const rep = q('#cpf-rep'), repInfo = q('#cpf-rep-info');
+  const ajustarRep = () => {
+    m.el.querySelectorAll('.cpf-parc').forEach(x => x.classList.toggle('hidden', rep.value !== 'parcelado'));
+    const pa = Number(q('#cpf-parc').value), pt = Number(q('#cpf-parcs').value);
+    repInfo.textContent = rep.value === 'mensal' ? 'Ao pagar, já nasce a conta do mês seguinte (prevista, para confirmar o valor).'
+      : rep.value !== 'parcelado' ? ''
+      : pt >= 2 && pa >= 1 && pa <= pt ? (pa === pt ? 'É a última parcela: depois dela não nasce mais nenhuma.' : `Ao pagar, nasce a parcela ${pa + 1} de ${pt} no mês seguinte, até a ${pt} de ${pt}.`)
+      : 'Informe a parcela atual e o total (ex.: 3 de 10).';
+  };
+  rep.onchange = ajustarRep; q('#cpf-parc').oninput = ajustarRep; q('#cpf-parcs').oninput = ajustarRep; ajustarRep();
   const aoBen = () => {
     const b = porNome(ben.value);
     doc.readOnly = !!(b && b.documento);
@@ -258,7 +278,12 @@ async function modalContaPagar(c) {
                 prevista: prev.checked, linha: prev.checked || !boleto ? '' : soDigitos(linha.value),
                 beneficiario_id: b ? b.id : '', beneficiario_nome: b ? '' : ben.value.trim(), documento: doc.readOnly ? '' : soDoc(doc.value),
                 valor: valor.value, vencimento: venc.value, conta_id: contaId, centro_id: centro.value,
-                descricao: q('#cpf-desc').value.trim(), observacao: q('#cpf-obs').value.trim(), recorrente: q('#cpf-rec').checked };
+                descricao: q('#cpf-desc').value.trim(), observacao: q('#cpf-obs').value.trim(), recorrente: q('#cpf-rep').value !== 'nao',
+                parcela: q('#cpf-rep').value === 'parcelado' ? q('#cpf-parc').value : '', parcelas: q('#cpf-rep').value === 'parcelado' ? q('#cpf-parcs').value : '' };
+    if (q('#cpf-rep').value === 'parcelado') {
+      const pa = Number(d.parcela), pt = Number(d.parcelas);
+      if (!(pt >= 2 && pt <= 360 && pa >= 1 && pa <= pt)) return toast('Informe a parcela atual e o total (ex.: parcela 3 de 10).', true);
+    }
     if (!b && !d.beneficiario_nome) return toast('Informe quem recebe.', true);
     if (boleto && !prev.checked && !d.linha && !c.linha_digitavel && !await confirmar('Boleto sem a linha digitável: o sistema não dá a baixa sozinho pelo extrato. Salvar assim mesmo?', 'Salvar sem linha')) return;
     if (!(Number(d.valor) > 0) && !(lido && lido.valor)) return toast('Informe o valor.', true);
@@ -342,7 +367,7 @@ async function modalBaixarContaPagar(c) {
     const d = sel.value ? { id: c.id, movimento_id: sel.value } : { id: c.id, pago_em: q('#cpb-data').value, valor_pago: q('#cpb-valor').value };
     if (!sel.value && !d.pago_em) return toast('Informe a data do pagamento.', true);
     try { await ocupado(e.currentTarget, () => api('conta_pagar_baixar', d)); } catch { return; }
-    m.fechar(); toast(c.recorrente ? 'Conta paga. A do mês seguinte já está prevista.' : 'Conta paga.'); recarregar();
+    m.fechar(); toast(c.parcelas ? (c.parcela < c.parcelas ? `Parcela ${c.parcela}/${c.parcelas} paga. A ${c.parcela + 1}/${c.parcelas} já está no mês seguinte.` : 'Última parcela paga.') : c.recorrente ? 'Conta paga. A do mês seguinte já está prevista.' : 'Conta paga.'); recarregar();
   };
 }
 
