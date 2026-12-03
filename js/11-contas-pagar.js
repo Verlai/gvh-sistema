@@ -154,12 +154,12 @@ function verContaPagar(id) {
       ${linha('Ajuste', auto && Number(c.auto_ajuste) ? `${Number(c.auto_ajuste) < 0 ? 'Desconto' : 'Acréscimo'} de <b class="num">${brl(Math.abs(c.auto_ajuste))}</b> <span class="small muted">(diferença de um período já pago)</span>` : '')}
       ${linha('Vencimento', esc(data(c.vencimento)))}
       ${linha('Forma', esc(FORMAS_CP[c.forma] || ''))}
-      ${linha('Chave Pix', c.chave_pix ? `<span style="word-break:break-all">${esc(c.chave_pix)}</span> <button class="btn link peq" data-chave>Copiar</button>` : '')}
+      ${linha('Chave Pix', c.chave_pix ? `<span style="word-break:break-all">${esc(c.chave_pix)}</span>${c.chave_de_quem_recebe ? ' <span class="small muted">(de "Quem recebe")</span>' : ''} <button class="btn link peq" data-chave>Copiar</button>`
+        : c.forma === 'pix' ? '<span class="small muted">sem chave: preencha em "Quem recebe"</span>' : '')}
       ${linha('Descrição', esc(c.descricao || ''))}
       ${linha('Conta do plano', c.conta_id ? esc(nomeConta(c.conta_id)) + (c.centro_id ? ` · ${esc(nomeCentro(c.centro_id))}` : '') : '<span class="muted">sem conta (a saída vai para "Classificar")</span>')}
       ${linha('Linha digitável', c.linha_digitavel ? `<span class="num" style="word-break:break-all">${esc(fmtLinha(c.linha_digitavel))}</span>` : '')}
       ${linha('Boleto', linkBoleto(c) ? `<a href="${esc(linkBoleto(c))}" target="_blank" rel="noopener">${esc(c.arquivo_nome || 'Abrir no Drive')}</a>` : '')}
-      ${linha('Senha do PDF', c.tem_senha ? '<button class="btn link peq" data-senha>Ver senha</button>' : '')}
       ${linha('CPF/CNPJ', c.documento ? esc(fmtDoc(c.documento)) : '')}
       ${linha('Observação', esc(c.observacao || ''))}
       ${linha('Paga em', c.pago_em ? `${esc(data(c.pago_em))} · ${brl(c.valor_pago)} · ${c.pago_como === 'extrato' ? 'pelo extrato' : 'à mão (fora do extrato)'}` : '')}
@@ -177,7 +177,6 @@ function verContaPagar(id) {
   q('[data-v]').onclick = m.fechar;
   q('[data-ben]').onclick = () => { m.fechar(); modalBeneficiarioCP(c.beneficiario_id); };
   if (q('[data-chave]')) q('[data-chave]').onclick = async () => { if (await copiarTexto(c.chave_pix)) toast('Chave Pix copiada.'); };
-  if (q('[data-senha]')) q('[data-senha]').onclick = () => verSenhaBoleto(c.beneficiario_id);
   if (q('[data-ed]')) q('[data-ed]').onclick = () => { m.fechar(); modalContaPagar(c); };
   if (q('[data-pg]')) q('[data-pg]').onclick = () => { m.fechar(); modalBaixarContaPagar(c); };
   if (q('[data-cop]')) q('[data-cop]').onclick = async () => { if (await copiarTexto(c.linha_digitavel)) toast('Linha digitável copiada.'); };
@@ -259,8 +258,8 @@ async function modalContaPagar(c) {
     if (!b) { benInfo.textContent = ben.value.trim() ? 'Novo: será cadastrado ao salvar.' : ''; return; }
     if (b.conta_id && !conta.value) { const x = listaConta.find(y => y.id === Number(b.conta_id)); if (x) conta.value = x.rot; }
     if (b.centro_id && !centro.value) centro.value = b.centro_id;
-    benInfo.textContent = [Number(b.previstas) ? `Tem ${b.previstas} conta(s) prevista(s): a conta com valor confirmado entra no lugar da prevista mais perto do vencimento.` : '',
-                           b.tem_senha ? 'O PDF do boleto tem senha guardada.' : ''].filter(Boolean).join(' ');
+    const pix = q('#cpf-pix'); if (b.chave_pix && !pix.value.trim()) pix.value = b.chave_pix;
+    benInfo.textContent = Number(b.previstas) ? `Tem ${b.previstas} conta(s) prevista(s): a conta com valor confirmado entra no lugar da prevista mais perto do vencimento.` : '';
   };
   if (c.beneficiario) aoBen();
   ben.oninput = aoBen; ben.onchange = aoBen;
@@ -398,37 +397,27 @@ function modalCancelarContaPagar(c) {
   };
 }
 
-// quem recebe: nome, CPF/CNPJ, conta sugerida e senha do PDF do boleto (guardada cifrada no banco)
+// quem recebe: nome, chave Pix (para pagar), CPF/CNPJ (para a baixa automática pelo extrato) e conta sugerida
 async function modalBeneficiarioCP(id) {
   let bens; try { bens = (await api('cp_beneficiarios')).beneficiarios; } catch { return; }
   const b = bens.find(x => x.id === id); if (!b) return toast('Beneficiário não encontrado.', true);
   const m = abrirModal({ titulo: 'Quem recebe', corpo: `
     <label class="campo">Nome *<input type="text" id="cpe-nome" maxlength="120" value="${esc(b.nome)}"></label>
+    <label class="campo">Chave Pix<input type="text" id="cpe-pix" maxlength="120" autocomplete="off" value="${esc(b.chave_pix || '')}" placeholder="CPF/CNPJ, e-mail, telefone ou chave aleatória"></label>
     <label class="campo">CPF/CNPJ<input type="text" id="cpe-doc" maxlength="18" value="${esc(b.documento ? fmtDoc(b.documento) : '')}"></label>
+    <p class="small muted" style="margin:-4px 0 10px">O CPF/CNPJ é o que o sistema usa para reconhecer o pagamento no extrato do Inter e dar a baixa sozinho. Se a chave Pix for um CPF/CNPJ, ele é preenchido sozinho.</p>
     ${campoContaBusca('cpe-conta', b.conta_id, listaContasBusca('saida', false, b.conta_id), 'Conta do plano (sugerida ao lançar)')}
-    <label class="campo">Centro de custo<select id="cpe-centro">${optsCentros(b.centro_id, 'O da conta')}</select></label>
-    <label class="campo">Senha do PDF do boleto<input type="text" id="cpe-senha" maxlength="60" autocomplete="off" placeholder="${b.tem_senha ? 'Guardada. Digite para trocar' : 'Sem senha'}"></label>
-    ${b.tem_senha ? '<label class="check"><input type="checkbox" id="cpe-apagar"> Apagar a senha guardada</label>' : ''}`,
+    <label class="campo">Centro de custo<select id="cpe-centro">${optsCentros(b.centro_id, 'O da conta')}</select></label>`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   prepararContaBusca($('#cpe-conta', m.el), listaContasBusca('saida', false, b.conta_id));
   m.el.querySelector('[data-s]').onclick = async e => {
     const contaId = valorContaBusca($('#cpe-conta', m.el));
     if (contaId === null) return toast('Escolha uma conta do plano da lista (digite o número ou parte do nome).', true);
-    const d = { id, nome: $('#cpe-nome', m.el).value.trim(), documento: $('#cpe-doc', m.el).value, conta_id: contaId, centro_id: $('#cpe-centro', m.el).value };
-    const senha = $('#cpe-senha', m.el).value, apagar = !!($('#cpe-apagar', m.el) || {}).checked;
-    if (apagar) d.senha = ''; else if (senha) d.senha = senha;
+    const d = { id, nome: $('#cpe-nome', m.el).value.trim(), chave_pix: $('#cpe-pix', m.el).value.trim(), documento: $('#cpe-doc', m.el).value,
+                conta_id: contaId, centro_id: $('#cpe-centro', m.el).value };
     if (!d.nome) return toast('Informe o nome.', true);
     try { await ocupado(e.currentTarget, () => api('cp_beneficiario_salvar', d)); } catch { return; }
     m.fechar(); toast('Salvo.'); recarregar();
   };
-}
-
-async function verSenhaBoleto(benId) {
-  let r; try { r = await api('cp_beneficiario_senha', { id: benId }); } catch { return; }
-  if (!r.senha) return toast('Não há senha guardada.', true);
-  const m = abrirModal({ titulo: 'Senha do PDF do boleto', corpo: `<p style="margin:0" class="num"><b>${esc(r.senha)}</b></p>`,
-    rodape: `<button class="btn" data-v>Fechar</button><button class="btn prim" data-c>Copiar</button>` });
-  m.el.querySelector('[data-v]').onclick = m.fechar;
-  m.el.querySelector('[data-c]').onclick = async () => { if (await copiarTexto(r.senha)) { toast('Senha copiada.'); m.fechar(); } };
 }
