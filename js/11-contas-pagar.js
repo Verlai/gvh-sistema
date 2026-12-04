@@ -4,9 +4,9 @@
    o mesmo código de barras. A saída paga entra na conta do plano escolhida aqui (sem passar pelo "Classificar").
    Só quem edita o financeiro (Diretor, Financeiro, Administrador). */
 const GRUPOS_CP = [
-  ['vencida', 'Vencidas'], ['hoje', 'Vencem hoje'], ['semana', 'Próximos 7 dias'], ['depois', 'Depois']];
+  ['a_confirmar', 'A confirmar (e-mail)'], ['vencida', 'Vencidas'], ['hoje', 'Vencem hoje'], ['semana', 'Próximos 7 dias'], ['depois', 'Depois']];
 const FORMAS_CP = { boleto: 'Boleto', pix: 'Pix', transferencia: 'Transferência', cartao: 'Cartão', debito_automatico: 'Débito automático', dinheiro: 'Dinheiro', outro: 'Outro' };
-const SITUACAO_CP = { prevista: ['Prevista (valor a confirmar)', 'b-cinza'], a_conferir: ['A conferir', 'b-azul'], a_pagar: ['A pagar', 'b-ambar'],
+const SITUACAO_CP = { prevista: ['Prevista (valor a confirmar)', 'b-cinza'], a_conferir: ['A confirmar', 'b-azul'], a_pagar: ['A pagar', 'b-ambar'],
                       paga: ['Paga', 'b-verde'], cancelada: ['Cancelada', 'b-cinza'] };
 const soDigitos = v => String(v || '').replace(/\D/g, '');
 // linha digitável em blocos, para ler e conferir com o papel
@@ -111,7 +111,7 @@ async function tirarArquivoCP(c, aoTerminar) {
 
 rota('contas-pagar', async (_p, el) => {
   if (!pode('edita_financeiro')) throw new Error('Seu perfil não acessa o contas a pagar.');
-  definirTopoEm(el, 'Contas a pagar', `<button class="btn" onclick="recarregar()">Atualizar</button><button class="btn prim" id="cp-nova">Nova conta</button>`);
+  definirTopoEm(el, 'Contas a pagar', `<button class="btn" onclick="recarregar()">Atualizar</button><button class="btn" id="cp-ler-email" title="Lê agora os e-mails com o marcador &quot;Contas a pagar&quot; da diretoria@">Ler e-mails agora</button><button class="btn prim" id="cp-nova">Nova conta</button>`);
   // filtros combinados (todos valem juntos): busca, período, conta do plano (ou "sem conta") e grupo do plano
   const f = S.cache.filtroCP || (S.cache.filtroCP = { aba: 'abertas', busca: '', de: '', ate: '', conta_id: '', grupo: '' });
   const [r, plano] = await Promise.all([api('contas_pagar', { ...f, limite: limLista('cp') }), api('plano_contas')]);
@@ -142,6 +142,7 @@ rota('contas-pagar', async (_p, el) => {
     const rs = r.resumo || {};
     const cartoes = `<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:14px">${GRUPOS_CP.map(([k, n]) => {
       const g = rs[k] || {};
+      if (k === 'a_confirmar' && !Number(g.qtd)) return '';
       return `<div class="cartao-num ${k === 'vencida' && Number(g.qtd) ? 'alerta-num' : ''}"><span class="n num">${brl(g.valor || 0)}</span>
         <span class="small" style="display:block">${n}</span><span class="muted small">${esc(g.qtd || 0)} conta(s)</span></div>`; }).join('')}</div>`;
     const abrir = f.busca && contas.length <= 3;
@@ -151,7 +152,9 @@ rota('contas-pagar', async (_p, el) => {
       const soma = cs.reduce((s, c) => s + Number(c.valor), 0);
       const resumo = `<span style="display:inline-flex;justify-content:space-between;gap:12px;width:calc(100% - 28px);vertical-align:middle">
         <span>${esc(n)} <span class="small muted">· ${cs.length}</span></span><b class="num">${brl(soma)}</b></span>`;
-      return blocoExp('cp-g-' + k, resumo, tabelaContasPagar(cs), abrir || ['vencida', 'hoje', 'semana'].includes(k));
+      const topoGrupo = k === 'a_confirmar' ? `<p class="small muted" style="margin:0 0 8px">Chegaram por e-mail e ainda não contam nos totais.
+        <button class="btn peq prim" data-cp-confirmar>Ver e confirmar</button></p>` : '';
+      return blocoExp('cp-g-' + k, resumo, topoGrupo + tabelaContasPagar(cs), abrir || ['a_confirmar', 'vencida', 'hoje', 'semana'].includes(k));
     }).join('');
     corpo = busca + cartoes + (contas.length ? `<div class="lista-exp">${grupos}</div>` : `<div class="vazio">${ativos.length ? 'Nenhuma conta neste filtro.' : 'Nenhuma conta em aberto.'}</div>`) + totalFiltro;
   } else {
@@ -176,6 +179,7 @@ rota('contas-pagar', async (_p, el) => {
         Conta cujo valor ainda não se sabe (luz, água…) entra como <b>prevista</b>, com o valor aproximado; quando o valor certo chega, é só lançar: ele entra no lugar da prevista do mesmo beneficiário (até 20 dias de diferença no vencimento).
         Em "Repetição": "Todo mês, sem fim" faz nascer a conta do mês seguinte ao pagar; "Parcelado" (ex.: parcela 3 de 10) faz nascer a próxima parcela até a última. Conta paga de outro jeito: use "Marcar como paga" e, se quiser, escolha a saída do extrato.
         Nada é apagado: cancelar guarda o motivo.
+        <b>Contas por e-mail:</b> marque o e-mail com o marcador "Contas a pagar" no Gmail da diretoria@. Às 7h dos dias úteis (ou em "Ler e-mails agora") o sistema lê o boleto, lança a conta (ou põe o boleto na conta que já existe) e guarda o PDF no Drive; a conta fica "A confirmar", fora dos totais, e chega uma tarefa para o João Carlos confirmar. Se o extrato mostrar o pagamento antes, ela se confirma sozinha.
         O arquivo da conta (boleto, nota) vai para o Drive compartilhado das contas a pagar, na pasta do mês do vencimento, com data, nome e valor no nome; trocar manda o antigo para a lixeira do Drive. Ao anexar, o sistema confere se o boleto é desta conta (data e valor). Boleto com senha: escreva a senha na conta; a próxima parcela já nasce com ela.<br>
         <b>Comissão</b> (de cada vendedor, vence no 5º dia útil do mês seguinte) e <b>Designer</b> (artes prontas de segunda a domingo, vence na terça seguinte) entram sozinhas, com o valor das telas Comissões e Pagamentos das artes, e não são editadas aqui.
         Ficam "previstas" até o mês ou a semana terminar. Pagar aqui marca na outra tela (e o contrário). Se o valor de um período já pago mudar, a diferença entra na conta seguinte da pessoa.
@@ -184,6 +188,8 @@ rota('contas-pagar', async (_p, el) => {
         salário − adiantamentos − descontos. Adiantamento é uma conta própria, no dia em que o dinheiro sai; se for cancelado, o valor volta para o salário. Quem não é usuário entra como conta comum, repetida todo mês.</p>`, false, 'leve')}
     </div>`;
   $('#cp-nova').onclick = () => modalContaPagar();
+  $('#cp-ler-email').onclick = e => lerEmailsContas(e.target);
+  $$('[data-cp-confirmar]').forEach(b => b.onclick = () => confirmarContasEmail(''));
   // o período é de cada aba (vencimento, pagamento ou cancelamento): trocar de aba limpa só o período
   $$('[data-aba-cp]').forEach(b => b.onclick = () => { f.aba = b.dataset.abaCp; f.de = ''; f.ate = ''; zerarLista('cp'); recarregar(); });
   ligarMais(el, 'cp', recarregar);
@@ -216,7 +222,7 @@ function tabelaContasPagar(cs) {
     <thead><tr><th>Vence</th><th>Quem recebe</th><th>Conta</th><th class="dir">Valor</th><th></th></tr></thead>
     <tbody>${cs.map(c => `<tr>
       <td class="num">${data(c.vencimento)}</td>
-      <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A conferir', 'b-azul') : ''}${c.situacao === 'prevista' ? ' ' + badge('Prevista', 'b-cinza') : ''}
+      <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A confirmar', 'b-azul') : ''}${c.situacao === 'prevista' ? ' ' + badge('Prevista', 'b-cinza') : ''}
         <div class="small muted">${esc([FORMAS_CP[c.forma] || '', c.descricao].filter(Boolean).join(' · '))}</div></td>
       <td class="small">${c.conta_id ? esc(nomeConta(c.conta_id)) : '<span class="muted">sem conta</span>'}</td>
       <td class="dir num">${brl(c.valor)}${c.situacao === 'prevista' ? '<div class="small muted">previsto</div>' : ''}</td>
@@ -269,7 +275,8 @@ function verContaPagar(id) {
       ${aceitaArquivoCP(c) ? `<button class="btn" data-arq>${c.arquivo_drive_id ? 'Trocar boleto' : 'Anexar boleto'}</button>` : ''}
       ${c.situacao === 'paga' ? '<button class="btn" data-desf>Desfazer a baixa</button>' : ''}
       ${c.linha_digitavel && aberta ? '<button class="btn" data-cop>Copiar linha</button>' : ''}
-      ${aberta && !(auto && c.situacao === 'prevista') ? '<button class="btn prim" data-pg>Marcar como paga</button>' : ''}` });
+      ${c.situacao === 'a_conferir' ? '<button class="btn prim" data-cfm>Confirmar (e-mail)</button>' : ''}
+      ${aberta && !(auto && c.situacao === 'prevista') && c.situacao !== 'a_conferir' ? '<button class="btn prim" data-pg>Marcar como paga</button>' : ''}` });
   const q = s => m.el.querySelector(s);
   q('[data-v]').onclick = m.fechar;
   q('[data-ben]').onclick = () => { m.fechar(); modalBeneficiarioCP(c.beneficiario_id); };
@@ -280,6 +287,7 @@ function verContaPagar(id) {
   if (q('[data-senha-ver]')) q('[data-senha-ver]').onclick = async () => { const s = await senhaDaConta(c); q('#cp-senha-v').textContent = s || '(sem senha)'; };
   if (q('[data-senha-cop]')) q('[data-senha-cop]').onclick = async () => { const s = await senhaDaConta(c); if (s && await copiarTexto(s)) toast('Senha copiada.'); };
   if (q('[data-pg]')) q('[data-pg]').onclick = () => { m.fechar(); modalBaixarContaPagar(c); };
+  if (q('[data-cfm]')) q('[data-cfm]').onclick = () => { m.fechar(); confirmarContasEmail(''); };
   if (q('[data-cop]')) q('[data-cop]').onclick = async () => { if (await copiarTexto(c.linha_digitavel)) toast('Linha digitável copiada.'); };
   if (q('[data-canc]')) q('[data-canc]').onclick = () => { m.fechar(); modalCancelarContaPagar(c); };
   if (q('[data-desf]')) q('[data-desf]').onclick = async e => {
@@ -287,6 +295,70 @@ function verContaPagar(id) {
     try { await ocupado(e.currentTarget, () => api('conta_pagar_baixar', { id: c.id, desfazer: true })); } catch { return; }
     m.fechar(); toast('Baixa desfeita.'); recarregar();
   };
+}
+
+/* ---------- Contas por e-mail (Parte 2, D200–D203) ----------
+   O n8n lê às 7h (dias úteis) os e-mails com o marcador "Contas a pagar" da diretoria@; o banco decide cada boleto
+   (conta nova ou boleto numa conta que já existe) e a conta fica "a confirmar" (fora dos totais) até alguém confirmar. */
+async function lerEmailsContas(btn) {
+  let r; try { r = await ocupado(btn, () => api('cp_email_ler')); } catch { return; }
+  toast(r.recente ? (r.situacao === 'lendo' ? 'Já tem uma leitura dos e-mails em andamento. Espere a tarefa chegar.' : 'Os e-mails foram lidos há menos de 1 minuto.')
+    : 'Lendo os e-mails de contas. Quando terminar, a tarefa chega para o João Carlos e as contas aparecem em "A confirmar".');
+}
+// janela de confirmação: leituraId = a leitura da tarefa ('' = todas as contas a confirmar)
+async function confirmarContasEmail(leituraId) {
+  if (!pode('edita_financeiro')) return toast('Só quem edita o financeiro confirma as contas.', true);
+  let r; try { r = await api('cp_email', { leitura_id: leituraId || '' }); } catch { return; }
+  if (!S.plano) { try { S.plano = await api('plano_contas'); } catch { return; } }
+  const itens = r.itens || [], avisos = r.avisos || [];
+  const listaConta = listaContasBusca('saida', false);
+  const linhaItem = (it, i) => { const c = it.conta;
+    return `<div class="cp-em" data-i="${i}" style="border-top:1px solid var(--linha);padding:10px 0">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <span><b>${esc(c.beneficiario)}</b> ${it.beneficiario_novo ? badge('Quem recebe novo', 'b-ambar') : ''}${it.resultado === 'existente' ? ' ' + badge('Conta que já existia', 'b-azul') : ''}
+          <div class="small muted">${esc([c.descricao, it.remetente].filter(Boolean).join(' · '))}</div></span>
+        <span class="dir"><b class="num">${brl(c.valor)}</b><div class="small muted">vence ${esc(data(c.vencimento))}</div></span></div>
+      ${it.aviso ? `<div class="small alerta" style="margin:6px 0 0;padding:4px 8px">${esc(it.aviso)}</div>` : ''}
+      ${c.conta_id ? `<div class="small muted" style="margin-top:4px">Conta do plano: ${esc(nomeConta(c.conta_id))}</div>`
+        : `<div style="margin-top:6px">${campoContaBusca('cpem-conta-' + i, '', listaConta, 'Conta do plano (escolha para confirmar)')}</div>`}
+      <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap">
+        ${linkBoleto(c) ? `<a class="btn link peq" href="${esc(linkBoleto(c))}" target="_blank" rel="noopener">Ver boleto</a>` : '<span class="small muted">arquivo ainda indo para o Drive</span>'}
+        <button class="btn link peq" data-cpem-ok="${i}">Confirmar esta</button>
+        <button class="btn link peq" data-cpem-nao="${i}">Não é real</button></div></div>`; };
+  const m = abrirModal({ titulo: 'Contas que chegaram por e-mail', largo: true, corpo: `
+    ${avisos.length ? `<div class="alerta small" style="margin:0 0 10px"><b>Avisos:</b><ul style="margin:4px 0 0;padding-left:18px">${avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
+    ${itens.length ? `<p class="small muted" style="margin:0">Confira se cada conta é real. Confirmada, ela entra em "A pagar" e nos totais. "Não é real" cancela a conta nova
+      ou tira o boleto da conta que já existia (ela volta como estava).</p>${itens.map(linhaItem).join('')}`
+      : '<div class="vazio">Nada a confirmar.</div>'}`,
+    rodape: `<button class="btn" data-v>Fechar</button>${itens.length ? '<button class="btn prim" data-todas>Confirmar todas</button>' : ''}` });
+  const q = s => m.el.querySelector(s);
+  itens.forEach((it, i) => { const inp = m.el.querySelector('#cpem-conta-' + i); if (inp) prepararContaBusca(inp, listaConta); });
+  const contaDe = i => { const inp = m.el.querySelector('#cpem-conta-' + i); if (!inp) return ''; return valorContaBusca(inp); };
+  const confirmarItens = async (idx, btn) => {
+    const lista = [];
+    for (const i of idx) { const c = itens[i].conta, conta = contaDe(i);
+      if (conta === null) return toast('Escolha a conta do plano da lista (digite o número ou parte do nome).', true);
+      if (!c.conta_id && !conta) { if (idx.length === 1) return toast('Escolha a conta do plano antes de confirmar.', true); continue; }
+      lista.push({ id: c.id, conta_id: conta || null }); }
+    if (!lista.length) return toast('Escolha a conta do plano das contas sem conta antes de confirmar.', true);
+    let res; try { res = await ocupado(btn, () => api('cp_confirmar', { itens: lista })); } catch { return; }
+    const sobra = idx.length - res.confirmadas;
+    toast(`${res.confirmadas} conta(s) confirmada(s).${sobra > 0 ? ` ${sobra} ficou(aram) esperando a conta do plano.` : ''}`);
+    m.fechar(); recarregar(); carregarTarefas(); if (sobra > 0) confirmarContasEmail(leituraId);
+  };
+  q('[data-v]').onclick = m.fechar;
+  if (q('[data-todas]')) q('[data-todas]').onclick = e => confirmarItens(itens.map((_, i) => i), e.currentTarget);
+  m.el.querySelectorAll('[data-cpem-ok]').forEach(b => b.onclick = () => confirmarItens([Number(b.dataset.cpemOk)], b));
+  m.el.querySelectorAll('[data-cpem-nao]').forEach(b => b.onclick = async () => {
+    const it = itens[Number(b.dataset.cpemNao)];
+    const texto = it.resultado === 'existente'
+      ? `Tirar este boleto da conta de ${it.conta.beneficiario}? A conta volta como estava antes do e-mail e o arquivo vai para a lixeira do Drive.`
+      : `Cancelar a conta de ${it.conta.beneficiario} (${brl(it.conta.valor)})? Ela fica em "Canceladas" com o motivo "não é conta real".`;
+    if (!await confirmar(texto, 'Não é real', true)) return;
+    try { await ocupado(b, () => api('cp_nao_real', { id: it.conta.id })); } catch { return; }
+    toast(it.resultado === 'existente' ? 'Boleto tirado; a conta voltou como estava.' : 'Conta cancelada.');
+    m.fechar(); recarregar(); carregarTarefas(); confirmarContasEmail(leituraId);
+  });
 }
 
 // lançar ou editar. A linha colada é lida no banco (valor, vencimento, já lançada, já paga no extrato).

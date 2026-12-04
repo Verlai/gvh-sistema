@@ -6,6 +6,7 @@ const API_URL = 'https://gvh-n8n.kjb64n.easypanel.host/webhook/gvh-sistema';
 const API_GAB_URL = 'https://gvh-n8n.kjb64n.easypanel.host/webhook/gvh-gabaritos';
 const API_CIELO_URL = 'https://gvh-n8n.kjb64n.easypanel.host/webhook/gvh-cielo';   // link de pagamento da Cielo (fluxo [GVH] Cielo)
 const API_INTER_URL = 'https://gvh-n8n.kjb64n.easypanel.host/webhook/gvh-inter';   // leitura do extrato do Inter (fluxo [GVH] Inter)
+const API_CPEMAIL_URL = 'https://gvh-n8n.kjb64n.easypanel.host/webhook/gvh-cp-email';   // "Ler e-mails agora" das contas a pagar (fluxo [GVH] Contas por e-mail)
 // Chave pública (feita para ficar no navegador). Ela só consegue OUVIR o canal de avisos
 // "gvh-mudancas" — não lê nenhuma tabela. Os dados sempre vêm pelo n8n.
 const SUPABASE_URL = 'https://zvcvdfkumjlvwqjdbiiw.supabase.co';
@@ -85,7 +86,7 @@ async function api(acao, dados = {}, silencioso = false, semBarra = false) {
   const barra = semBarra ? 0 : 1;
   setCarregando(barra);
   try {
-    const r = await fetch(acao === 'gabarito_drive' ? API_GAB_URL : (acao === 'cielo_link' || acao === 'cielo_estornar') ? API_CIELO_URL : (acao === 'inter_extrato_atualizar' || acao === 'inter_boleto_emitir' || acao === 'inter_boleto_pdf') ? API_INTER_URL : API_URL, { method:'POST', headers:{'Content-Type':'application/json'},
+    const r = await fetch(acao === 'gabarito_drive' ? API_GAB_URL : (acao === 'cielo_link' || acao === 'cielo_estornar') ? API_CIELO_URL : (acao === 'inter_extrato_atualizar' || acao === 'inter_boleto_emitir' || acao === 'inter_boleto_pdf') ? API_INTER_URL : acao === 'cp_email_ler' ? API_CPEMAIL_URL : API_URL, { method:'POST', headers:{'Content-Type':'application/json'},
                                      body: JSON.stringify({ token: S.token, acao, dados }) });
     let j; try { j = await r.json(); } catch { throw new Error('Resposta inválida do servidor.'); }
     if (Array.isArray(j)) j = j[0];
@@ -96,7 +97,7 @@ async function api(acao, dados = {}, silencioso = false, semBarra = false) {
       if (j && j.codigo) err.codigo = j.codigo;
       throw err;
     }
-    if (!/^(login|sessao|base|resumo|listar_|obter_|buscar_|artes_pagamentos|arte_arquivo|comprovante_arquivo|calcular_preco|conferir_produto|verificar_documento|ncm_consultar|fornecedor_senha|orc_publico|prova_publica$|prova_publica_imagem|previa_cancelamento|gabaritos$|gabarito_historico$|gabarito_drive$|tarefas$|tarefa_salvar$|item_arte_previa$|banco_movimentos$|inter_boleto_pdf$|plano_contas$|classificar_lista$|resultado_mes$|fornecedores_saldo$|fornecedor_extrato$|cobranca_painel$|cobranca_anotacoes$|contas_pagar$|conta_pagar_ler$|conta_pagar_saidas$|cp_beneficiarios$|cp_beneficiario_senha$|cp_conta_senha$|usuarios_salarios$|salario_ver$)/.test(acao) && acao !== 'cadastro_publico' && !(acao === 'feriados' && !dados.salvar && !dados.excluir)) marcarTelasDesatualizadas();
+    if (!/^(login|sessao|base|resumo|listar_|obter_|buscar_|artes_pagamentos|arte_arquivo|comprovante_arquivo|calcular_preco|conferir_produto|verificar_documento|ncm_consultar|fornecedor_senha|orc_publico|prova_publica$|prova_publica_imagem|previa_cancelamento|gabaritos$|gabarito_historico$|gabarito_drive$|tarefas$|tarefa_salvar$|item_arte_previa$|banco_movimentos$|inter_boleto_pdf$|plano_contas$|classificar_lista$|resultado_mes$|fornecedores_saldo$|fornecedor_extrato$|cobranca_painel$|cobranca_anotacoes$|contas_pagar$|conta_pagar_ler$|conta_pagar_saidas$|cp_beneficiarios$|cp_beneficiario_senha$|cp_conta_senha$|cp_email$|usuarios_salarios$|salario_ver$)/.test(acao) && acao !== 'cadastro_publico' && !(acao === 'feriados' && !dados.salvar && !dados.excluir)) marcarTelasDesatualizadas();
     return j;
   } catch (e) {
     if (!silencioso) toast(e.message === 'Failed to fetch' ? 'Sem conexão com o servidor.' : e.message, true);
@@ -636,6 +637,8 @@ function linhaTarefa(t, ctx, op = {}) {
   } else if (t.tipo === 'nota' && !t.compartilhada && t.enviada_por) {
     linhas.push(`<span class="tf-de">De: ${esc(t.enviada_por)}</span> · ${esc(dataHora(t.enviada_em))}`);
   }
+  // contas que chegaram por e-mail (Contas a pagar Parte 2, D202): abre a janela de confirmação (11-contas-pagar.js)
+  if (x.cp_email && !feita) linhas.push(`<button type="button" class="btn link peq" data-tf-cpemail="${esc(x.cp_email)}">Ver e confirmar</button>`);
   const enviar = t.tipo === 'nota' && !t.compartilhada && !feita && (d.pessoas || []).length
     ? `<button type="button" class="tf-env" data-tf-env="${esc(t.id)}" aria-label="Enviar para outra pessoa" title="Enviar para outra pessoa">➤</button>` : '';
   const info = feita
@@ -696,6 +699,7 @@ function ligarTarefas(el) {
     m.hidden = !m.hidden;
   });
   el.querySelectorAll('[data-tf-ir]').forEach(a => a.addEventListener('click', () => abrirPainelTarefas(false)));
+  el.querySelectorAll('[data-tf-cpemail]').forEach(bt => bt.onclick = () => { abrirPainelTarefas(false); confirmarContasEmail(bt.dataset.tfCpemail); });
 }
 async function salvarNovaTarefa(e) {
   e.preventDefault();
