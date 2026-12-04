@@ -25,6 +25,54 @@ const seloAuto = c => eAutoCP(c) ? badge(AUTO_CP[c.origem][0], 'b-digital') : c.
 const linkBoleto = c => c.arquivo_drive_id && /^[A-Za-z0-9_-]{10,}$/.test(c.arquivo_drive_id)
   ? `https://drive.google.com/file/d/${c.arquivo_drive_id}/view` : '';
 
+/* Parte 1B (D198): um arquivo por conta lançada à mão, no Drive compartilhado das contas a pagar (subpasta do mês do vencimento).
+   O banco dá o nome e a pasta; o navegador manda direto para o Google; o n8n confere no Google antes de valer
+   e manda o arquivo antigo para a lixeira. */
+const TIPOS_ARQ_CP = '.pdf,.png,.jpg,.jpeg,.webp,.heic,.heif';
+const aceitaArquivoCP = c => !eAutoCP(c) && c.origem !== 'adiantamento' && c.situacao !== 'cancelada';
+async function enviarArquivoCP(contaId, arquivo) {
+  if (arquivo.size > 25 * 1024 * 1024) throw new Error('Arquivo muito grande (máximo 25 MB).');
+  const mime = arquivo.type || 'application/octet-stream';
+  const r = await api('cp_arquivo_enviar', { conta_id: contaId, nome_arquivo: arquivo.name, mime, tamanho: arquivo.size }, true);
+  if (!r.upload_url) throw new Error('O Drive não devolveu o endereço de envio.');
+  const resp = await new Promise((ok, falha) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', r.upload_url);
+    x.setRequestHeader('Content-Type', mime);
+    x.onload = () => { if (x.status >= 200 && x.status < 300) { try { ok(JSON.parse(x.responseText || '{}')); } catch { falha(new Error('Resposta inválida do Drive.')); } }
+                       else falha(new Error(`O Drive recusou o envio (${x.status}).`)); };
+    x.onerror = () => falha(new Error('Falha de conexão ao enviar para o Drive.'));
+    x.send(arquivo);
+  });
+  if (!resp.id) throw new Error('O Drive não confirmou o arquivo.');
+  return (await api('cp_arquivo_confirmar', { envio_id: r.envio_id, drive_file_id: resp.id }, true)).conta;
+}
+// procura a linha digitável no texto do PDF (47 ou 48 números, com ou sem pontos e espaços); quem confere é o banco
+async function linhaDoPdf(arquivo) {
+  if (arquivo.type !== 'application/pdf' && !/\.pdf$/i.test(arquivo.name)) return '';
+  await carregarPdfJs();
+  const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()) }).promise;
+  const padroes = [/\d{5}[.\s]?\d{5}\s*\d{5}[.\s]?\d{6}\s*\d{5}[.\s]?\d{6}\s*\d\s*\d{14}/,
+                   /\d{11}[-\s]?\d\s*\d{11}[-\s]?\d\s*\d{11}[-\s]?\d\s*\d{11}[-\s]?\d/];
+  for (let n = 1; n <= Math.min(doc.numPages, 3); n++) {
+    const texto = (await (await doc.getPage(n)).getTextContent()).items.map(i => i.str).join(' ').replace(/\s+/g, ' ');
+    for (const p of padroes) { const a = texto.match(p); if (a) return soDigitos(a[0]); }
+  }
+  return '';
+}
+// "Anexar/Trocar boleto" no detalhe da conta
+function anexarArquivoCP(c, aoTerminar) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = TIPOS_ARQ_CP;
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    if (c.arquivo_drive_id && !await confirmar('Trocar o arquivo desta conta? O antigo vai para a lixeira do Drive.', 'Trocar')) return;
+    try { await aguarde('Enviando o arquivo para o Drive…', () => enviarArquivoCP(c.id, f)); }
+    catch (e) { toast(e.message === 'Failed to fetch' ? 'Sem conexão com o servidor.' : e.message, true); return; }
+    toast('Arquivo salvo no Drive.'); if (aoTerminar) aoTerminar();
+  };
+  inp.click();
+}
+
 rota('contas-pagar', async (_p, el) => {
   if (!pode('edita_financeiro')) throw new Error('Seu perfil não acessa o contas a pagar.');
   definirTopoEm(el, 'Contas a pagar', `<button class="btn" onclick="recarregar()">Atualizar</button><button class="btn prim" id="cp-nova">Nova conta</button>`);
@@ -91,7 +139,8 @@ rota('contas-pagar', async (_p, el) => {
         Conta paga por Pix, transferência ou débito automático também vira paga sozinha quando o extrato traz uma saída para o <b>mesmo CPF/CNPJ</b> de quem recebe, com o <b>mesmo valor</b> e até 5 dias do vencimento (por isso vale preencher o CPF/CNPJ).
         Conta cujo valor ainda não se sabe (luz, água…) entra como <b>prevista</b>, com o valor aproximado; quando o valor certo chega, é só lançar: ele entra no lugar da prevista do mesmo beneficiário (até 20 dias de diferença no vencimento).
         Em "Repetição": "Todo mês, sem fim" faz nascer a conta do mês seguinte ao pagar; "Parcelado" (ex.: parcela 3 de 10) faz nascer a próxima parcela até a última. Conta paga de outro jeito: use "Marcar como paga" e, se quiser, escolha a saída do extrato.
-        Nada é apagado: cancelar guarda o motivo.<br>
+        Nada é apagado: cancelar guarda o motivo.
+        O arquivo da conta (boleto, nota) vai para o Drive compartilhado das contas a pagar, na pasta do mês do vencimento, com data, nome e valor no nome; trocar manda o antigo para a lixeira do Drive.<br>
         <b>Comissão</b> (de cada vendedor, vence no 5º dia útil do mês seguinte) e <b>Designer</b> (artes prontas de segunda a domingo, vence na terça seguinte) entram sozinhas, com o valor das telas Comissões e Pagamentos das artes, e não são editadas aqui.
         Ficam "previstas" até o mês ou a semana terminar. Pagar aqui marca na outra tela (e o contrário). Se o valor de um período já pago mudar, a diferença entra na conta seguinte da pessoa.
         Para a baixa automática do Pix, preencha o CPF/CNPJ do vendedor ou do designer em "Quem recebe".<br>
@@ -178,6 +227,7 @@ function verContaPagar(id) {
       <button class="btn" data-ben>Quem recebe</button>
       ${aberta && !auto ? '<button class="btn" data-canc>Cancelar conta</button>' : ''}
       ${aberta && !auto && c.origem !== 'adiantamento' ? '<button class="btn" data-ed>Editar</button>' : ''}
+      ${aceitaArquivoCP(c) ? `<button class="btn" data-arq>${c.arquivo_drive_id ? 'Trocar boleto' : 'Anexar boleto'}</button>` : ''}
       ${c.situacao === 'paga' ? '<button class="btn" data-desf>Desfazer a baixa</button>' : ''}
       ${c.linha_digitavel && aberta ? '<button class="btn" data-cop>Copiar linha</button>' : ''}
       ${aberta && !(auto && c.situacao === 'prevista') ? '<button class="btn prim" data-pg>Marcar como paga</button>' : ''}` });
@@ -186,6 +236,7 @@ function verContaPagar(id) {
   q('[data-ben]').onclick = () => { m.fechar(); modalBeneficiarioCP(c.beneficiario_id); };
   if (q('[data-chave]')) q('[data-chave]').onclick = async () => { if (await copiarTexto(c.chave_pix)) toast('Chave Pix copiada.'); };
   if (q('[data-ed]')) q('[data-ed]').onclick = () => { m.fechar(); modalContaPagar(c); };
+  if (q('[data-arq]')) q('[data-arq]').onclick = () => anexarArquivoCP(c, () => { m.fechar(); recarregar(); });
   if (q('[data-pg]')) q('[data-pg]').onclick = () => { m.fechar(); modalBaixarContaPagar(c); };
   if (q('[data-cop]')) q('[data-cop]').onclick = async () => { if (await copiarTexto(c.linha_digitavel)) toast('Linha digitável copiada.'); };
   if (q('[data-canc]')) q('[data-canc]').onclick = () => { m.fechar(); modalCancelarContaPagar(c); };
@@ -211,6 +262,8 @@ async function modalContaPagar(c) {
         <input type="text" id="cpf-linha" inputmode="numeric" autocomplete="off" placeholder="${c.linha_digitavel ? 'Deixe em branco para manter o boleto atual' : 'Cole aqui os números do boleto'}"></label>
       <div id="cpf-info" class="small" style="margin:-4px 0 10px"></div>
     </div>
+    <label class="campo">Arquivo (boleto, nota ou contrato)<input type="file" id="cpf-arq" accept="${TIPOS_ARQ_CP}"></label>
+    <div id="cpf-arq-info" class="small muted" style="margin:-4px 0 10px">${c.arquivo_drive_id ? `Já tem: ${esc(c.arquivo_nome || 'arquivo no Drive')}. Escolha outro só para trocar.` : 'Opcional. PDF ou imagem, até 25 MB. No PDF do boleto, o sistema procura a linha digitável sozinho.'}</div>
     <label class="campo">Quem recebe *<input type="text" id="cpf-ben" list="cpf-bens" maxlength="120" autocomplete="off" value="${esc(c.beneficiario || '')}" placeholder="Ex.: Contador, Enel, Itaú consórcio">
       <datalist id="cpf-bens">${bens.map(b => `<option value="${esc(b.nome)}"></option>`).join('')}</datalist></label>
     <div id="cpf-ben-info" class="small muted" style="margin:-4px 0 8px"></div>
@@ -290,6 +343,17 @@ async function modalContaPagar(c) {
       info.innerHTML = avisos.join('<br>');
     }, 300);
   };
+  const arq = q('#cpf-arq'), arqInfo = q('#cpf-arq-info');
+  arq.onchange = async () => {
+    const f = arq.files[0]; if (!f) return;
+    if (f.size > 25 * 1024 * 1024) { arq.value = ''; return toast('Arquivo muito grande (máximo 25 MB).', true); }
+    arqInfo.textContent = 'O arquivo sobe para o Drive ao salvar.';
+    if (forma.value !== 'boleto' || prev.checked || soDigitos(linha.value)) return;
+    let d = ''; try { d = await linhaDoPdf(f); } catch { /* PDF com senha ou ilegível: segue sem a linha */ }
+    if (!d) { arqInfo.textContent = 'O arquivo sobe para o Drive ao salvar. Não achei a linha digitável no PDF: cole-a acima.'; return; }
+    linha.value = fmtLinha(d); linha.oninput();
+    arqInfo.textContent = 'Linha digitável lida do PDF: confira com o boleto. O arquivo sobe para o Drive ao salvar.';
+  };
   q('[data-s]').onclick = async e => {
     const b = porNome(ben.value), contaId = valorContaBusca(conta), boleto = forma.value === 'boleto';
     if (contaId === null) return toast('Escolha uma conta do plano da lista (digite o número ou parte do nome).', true);
@@ -322,6 +386,11 @@ async function modalContaPagar(c) {
       }
     };
     const r = await salvar(); if (!r) return;
+    const f = arq.files[0];
+    if (f) {
+      try { await ocupado(btn, () => enviarArquivoCP(r.conta.id, f)); }
+      catch (err) { m.fechar(); toast(`Conta salva, mas o arquivo não subiu (${err.message === 'Failed to fetch' ? 'sem conexão' : err.message}). Anexe pelo detalhe da conta, em "Anexar boleto".`, true); recarregar(); return; }
+    }
     m.fechar();
     toast(r.conta.situacao === 'paga' ? 'Salva. O pagamento já estava no extrato: a conta ficou como paga.'
       : r.substituiu ? 'Salva. A conta antiga foi cancelada (boleto emitido de novo).'
