@@ -4,7 +4,7 @@
    o mesmo código de barras. A saída paga entra na conta do plano escolhida aqui (sem passar pelo "Classificar").
    Só quem edita o financeiro (Diretor, Financeiro, Administrador). */
 const GRUPOS_CP = [
-  ['vencida', 'Vencidas'], ['hoje', 'Vencem hoje'], ['semana', 'Próximos 7 dias'], ['depois', 'Depois'], ['prevista', 'Previstas (valor a confirmar)']];
+  ['vencida', 'Vencidas'], ['hoje', 'Vencem hoje'], ['semana', 'Próximos 7 dias'], ['depois', 'Depois']];
 const FORMAS_CP = { boleto: 'Boleto', pix: 'Pix', transferencia: 'Transferência', cartao: 'Cartão', debito_automatico: 'Débito automático', dinheiro: 'Dinheiro', outro: 'Outro' };
 const SITUACAO_CP = { prevista: ['Prevista (valor a confirmar)', 'b-cinza'], a_conferir: ['A conferir', 'b-azul'], a_pagar: ['A pagar', 'b-ambar'],
                       paga: ['Paga', 'b-verde'], cancelada: ['Cancelada', 'b-cinza'] };
@@ -47,11 +47,18 @@ async function enviarArquivoCP(contaId, arquivo) {
   if (!resp.id) throw new Error('O Drive não confirmou o arquivo.');
   return (await api('cp_arquivo_confirmar', { envio_id: r.envio_id, drive_file_id: resp.id }, true)).conta;
 }
-// procura a linha digitável no texto do PDF (47 ou 48 números, com ou sem pontos e espaços); quem confere é o banco
-async function linhaDoPdf(arquivo) {
-  if (arquivo.type !== 'application/pdf' && !/\.pdf$/i.test(arquivo.name)) return '';
+const ePdf = arquivo => arquivo.type === 'application/pdf' || /\.pdf$/i.test(arquivo.name);
+// procura a linha digitável no texto do PDF (47 ou 48 números, com ou sem pontos e espaços); quem confere é o banco.
+// PDF com senha: usa a senha da conta (D199); sem a senha certa, devolve { protegido: true }
+async function lerPdfBoleto(arquivo, senha) {
+  if (!ePdf(arquivo)) return { linha: '' };
+  try { return { linha: await linhaDoPdf(arquivo, senha) }; }
+  catch (e) { return { linha: '', protegido: e && e.name === 'PasswordException' }; }
+}
+async function linhaDoPdf(arquivo, senha) {
+  if (!ePdf(arquivo)) return '';
   await carregarPdfJs();
-  const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()) }).promise;
+  const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()), password: senha || undefined }).promise;
   const padroes = [/\d{5}[.\s]?\d{5}\s*\d{5}[.\s]?\d{6}\s*\d{5}[.\s]?\d{6}\s*\d\s*\d{14}/,
                    /\d{11}[-\s]?\d\s*\d{11}[-\s]?\d\s*\d{11}[-\s]?\d\s*\d{11}[-\s]?\d/];
   for (let n = 1; n <= Math.min(doc.numPages, 3); n++) {
@@ -60,17 +67,46 @@ async function linhaDoPdf(arquivo) {
   }
   return '';
 }
+const senhaDaConta = async c => { if (!c || !c.tem_senha) return '';
+  try { return (await api('cp_conta_senha', { id: c.id }, true, true)).senha || ''; } catch { return ''; } };
+// confere se o PDF é desta conta (linha digitável, vencimento e valor); devolve o aviso ou '' se bate
+async function conferirBoletoDaConta(c, arquivo, senha) {
+  if (!ePdf(arquivo)) return '';
+  const lido = await lerPdfBoleto(arquivo, senha);
+  if (!lido.linha) return lido.protegido
+    ? 'O PDF tem senha e a senha desta conta não abriu o arquivo, então não deu para conferir se o boleto é desta conta. Anexar mesmo assim?'
+    : 'Não achei a linha digitável neste PDF, então não deu para conferir se o boleto é desta conta. Anexar mesmo assim?';
+  let r; try { r = await api('conta_pagar_ler', { linha: lido.linha, id: c.id }, true, true); }
+  catch (e) { return `A linha digitável do PDF não confere (${e.message}). Anexar mesmo assim?`; }
+  const doPdf = `Este boleto${r.vencimento ? ' vence em ' + data(r.vencimento) : ''}${r.valor ? ' (' + brl(r.valor) + ')' : ''}`;
+  if (r.ja_lancada) return `${doPdf} e já é de outra conta: ${r.ja_lancada.beneficiario}, que vence em ${data(r.ja_lancada.vencimento)}. Anexar nesta conta (vence em ${data(c.vencimento)}) mesmo assim?`;
+  const outraLinha = c.linha_digitavel && soDigitos(c.linha_digitavel) !== lido.linha;
+  const outraData = r.vencimento && r.vencimento !== c.vencimento;
+  const outroValor = r.valor && Math.abs(Number(r.valor) - Number(c.valor)) > 0.009 && c.situacao !== 'prevista';
+  if (outraLinha || outraData || outroValor)
+    return `${doPdf}, mas a conta vence em ${data(c.vencimento)} (${brl(c.valor)})${outraLinha ? ' e tem outra linha digitável' : ''}. Pode ser o boleto de outro mês. Anexar mesmo assim?`;
+  return '';
+}
 // "Anexar/Trocar boleto" no detalhe da conta
 function anexarArquivoCP(c, aoTerminar) {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = TIPOS_ARQ_CP;
   inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
+    const aviso = await aguarde('Conferindo o boleto…', async () => conferirBoletoDaConta(c, f, await senhaDaConta(c)));
+    if (aviso && !await confirmar(aviso, 'Anexar mesmo assim')) return;
     if (c.arquivo_drive_id && !await confirmar('Trocar o arquivo desta conta? O antigo vai para a lixeira do Drive.', 'Trocar')) return;
     try { await aguarde('Enviando o arquivo para o Drive…', () => enviarArquivoCP(c.id, f)); }
     catch (e) { toast(e.message === 'Failed to fetch' ? 'Sem conexão com o servidor.' : e.message, true); return; }
     toast('Arquivo salvo no Drive.'); if (aoTerminar) aoTerminar();
   };
   inp.click();
+}
+// "Tirar boleto": a conta fica sem arquivo e o arquivo vai para a lixeira do Drive
+async function tirarArquivoCP(c, aoTerminar) {
+  if (!await confirmar('Tirar o arquivo desta conta? Ele vai para a lixeira do Drive e a conta fica sem boleto.', 'Tirar boleto', true)) return;
+  try { await aguarde('Tirando o arquivo…', () => api('cp_arquivo_remover', { conta_id: c.id }, true)); }
+  catch (e) { toast(e.message === 'Failed to fetch' ? 'Sem conexão com o servidor.' : e.message, true); return; }
+  toast('Arquivo tirado da conta.'); if (aoTerminar) aoTerminar();
 }
 
 rota('contas-pagar', async (_p, el) => {
@@ -115,7 +151,7 @@ rota('contas-pagar', async (_p, el) => {
       const soma = cs.reduce((s, c) => s + Number(c.valor), 0);
       const resumo = `<span style="display:inline-flex;justify-content:space-between;gap:12px;width:calc(100% - 28px);vertical-align:middle">
         <span>${esc(n)} <span class="small muted">· ${cs.length}</span></span><b class="num">${brl(soma)}</b></span>`;
-      return blocoExp('cp-g-' + k, resumo, tabelaContasPagar(cs, k === 'prevista'), abrir || ['vencida', 'hoje', 'semana'].includes(k));
+      return blocoExp('cp-g-' + k, resumo, tabelaContasPagar(cs), abrir || ['vencida', 'hoje', 'semana'].includes(k));
     }).join('');
     corpo = busca + cartoes + (contas.length ? `<div class="lista-exp">${grupos}</div>` : `<div class="vazio">${ativos.length ? 'Nenhuma conta neste filtro.' : 'Nenhuma conta em aberto.'}</div>`) + totalFiltro;
   } else {
@@ -140,7 +176,7 @@ rota('contas-pagar', async (_p, el) => {
         Conta cujo valor ainda não se sabe (luz, água…) entra como <b>prevista</b>, com o valor aproximado; quando o valor certo chega, é só lançar: ele entra no lugar da prevista do mesmo beneficiário (até 20 dias de diferença no vencimento).
         Em "Repetição": "Todo mês, sem fim" faz nascer a conta do mês seguinte ao pagar; "Parcelado" (ex.: parcela 3 de 10) faz nascer a próxima parcela até a última. Conta paga de outro jeito: use "Marcar como paga" e, se quiser, escolha a saída do extrato.
         Nada é apagado: cancelar guarda o motivo.
-        O arquivo da conta (boleto, nota) vai para o Drive compartilhado das contas a pagar, na pasta do mês do vencimento, com data, nome e valor no nome; trocar manda o antigo para a lixeira do Drive.<br>
+        O arquivo da conta (boleto, nota) vai para o Drive compartilhado das contas a pagar, na pasta do mês do vencimento, com data, nome e valor no nome; trocar manda o antigo para a lixeira do Drive. Ao anexar, o sistema confere se o boleto é desta conta (data e valor). Boleto com senha: escreva a senha na conta; a próxima parcela já nasce com ela.<br>
         <b>Comissão</b> (de cada vendedor, vence no 5º dia útil do mês seguinte) e <b>Designer</b> (artes prontas de segunda a domingo, vence na terça seguinte) entram sozinhas, com o valor das telas Comissões e Pagamentos das artes, e não são editadas aqui.
         Ficam "previstas" até o mês ou a semana terminar. Pagar aqui marca na outra tela (e o contrário). Se o valor de um período já pago mudar, a diferença entra na conta seguinte da pessoa.
         Para a baixa automática do Pix, preencha o CPF/CNPJ do vendedor ou do designer em "Quem recebe".<br>
@@ -174,15 +210,16 @@ rota('contas-pagar', async (_p, el) => {
   $$('[data-cp-pagar]').forEach(b => b.onclick = () => modalBaixarContaPagar(S.cpContas[b.dataset.cpPagar]));
 });
 
-function tabelaContasPagar(cs, previstas) {
+// a conta prevista fica no grupo da data dela, com o selo "Prevista" (valor ainda a confirmar)
+function tabelaContasPagar(cs) {
   return `<div class="tabela-wrap"><table>
-    <thead><tr><th>Vence</th><th>Quem recebe</th><th>Conta</th><th class="dir">${previstas ? 'Previsto' : 'Valor'}</th><th></th></tr></thead>
+    <thead><tr><th>Vence</th><th>Quem recebe</th><th>Conta</th><th class="dir">Valor</th><th></th></tr></thead>
     <tbody>${cs.map(c => `<tr>
       <td class="num">${data(c.vencimento)}</td>
-      <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A conferir', 'b-azul') : ''}
+      <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A conferir', 'b-azul') : ''}${c.situacao === 'prevista' ? ' ' + badge('Prevista', 'b-cinza') : ''}
         <div class="small muted">${esc([FORMAS_CP[c.forma] || '', c.descricao].filter(Boolean).join(' · '))}</div></td>
       <td class="small">${c.conta_id ? esc(nomeConta(c.conta_id)) : '<span class="muted">sem conta</span>'}</td>
-      <td class="dir num">${brl(c.valor)}</td>
+      <td class="dir num">${brl(c.valor)}${c.situacao === 'prevista' ? '<div class="small muted">previsto</div>' : ''}</td>
       <td class="dir" style="white-space:nowrap">
         ${c.linha_digitavel ? `<button class="btn link peq" data-cp-copiar="${esc(c.id)}" title="Copiar a linha digitável">Copiar linha</button>` : ''}
         ${c.forma === 'pix' && c.chave_pix ? `<button class="btn link peq" data-cp-chave="${esc(c.id)}" title="Copiar a chave Pix">Copiar chave</button>` : ''}
@@ -216,6 +253,7 @@ function verContaPagar(id) {
       ${linha('Conta do plano', c.conta_id ? esc(nomeConta(c.conta_id)) + (c.centro_id ? ` · ${esc(nomeCentro(c.centro_id))}` : '') : '<span class="muted">sem conta (a saída vai para "Classificar")</span>')}
       ${linha('Linha digitável', c.linha_digitavel ? `<span class="num" style="word-break:break-all">${esc(fmtLinha(c.linha_digitavel))}</span>` : '')}
       ${linha('Boleto', linkBoleto(c) ? `<a href="${esc(linkBoleto(c))}" target="_blank" rel="noopener">${esc(c.arquivo_nome || 'Abrir no Drive')}</a>` : '')}
+      ${linha('Senha do PDF', c.tem_senha ? '<span id="cp-senha-v">••••••</span> <button class="btn link peq" data-senha-ver>Ver</button> <button class="btn link peq" data-senha-cop>Copiar</button>' : '')}
       ${linha('CPF/CNPJ', c.documento ? esc(fmtDoc(c.documento)) : '')}
       ${linha('Observação', esc(c.observacao || ''))}
       ${linha('Paga em', c.pago_em ? `${esc(data(c.pago_em))} · ${brl(c.valor_pago)} · ${c.pago_como === 'extrato' ? 'pelo extrato' : 'à mão (fora do extrato)'}` : '')}
@@ -227,6 +265,7 @@ function verContaPagar(id) {
       <button class="btn" data-ben>Quem recebe</button>
       ${aberta && !auto ? '<button class="btn" data-canc>Cancelar conta</button>' : ''}
       ${aberta && !auto && c.origem !== 'adiantamento' ? '<button class="btn" data-ed>Editar</button>' : ''}
+      ${aceitaArquivoCP(c) && c.arquivo_drive_id ? '<button class="btn" data-arq-tirar>Tirar boleto</button>' : ''}
       ${aceitaArquivoCP(c) ? `<button class="btn" data-arq>${c.arquivo_drive_id ? 'Trocar boleto' : 'Anexar boleto'}</button>` : ''}
       ${c.situacao === 'paga' ? '<button class="btn" data-desf>Desfazer a baixa</button>' : ''}
       ${c.linha_digitavel && aberta ? '<button class="btn" data-cop>Copiar linha</button>' : ''}
@@ -237,6 +276,9 @@ function verContaPagar(id) {
   if (q('[data-chave]')) q('[data-chave]').onclick = async () => { if (await copiarTexto(c.chave_pix)) toast('Chave Pix copiada.'); };
   if (q('[data-ed]')) q('[data-ed]').onclick = () => { m.fechar(); modalContaPagar(c); };
   if (q('[data-arq]')) q('[data-arq]').onclick = () => anexarArquivoCP(c, () => { m.fechar(); recarregar(); });
+  if (q('[data-arq-tirar]')) q('[data-arq-tirar]').onclick = () => tirarArquivoCP(c, () => { m.fechar(); recarregar(); });
+  if (q('[data-senha-ver]')) q('[data-senha-ver]').onclick = async () => { const s = await senhaDaConta(c); q('#cp-senha-v').textContent = s || '(sem senha)'; };
+  if (q('[data-senha-cop]')) q('[data-senha-cop]').onclick = async () => { const s = await senhaDaConta(c); if (s && await copiarTexto(s)) toast('Senha copiada.'); };
   if (q('[data-pg]')) q('[data-pg]').onclick = () => { m.fechar(); modalBaixarContaPagar(c); };
   if (q('[data-cop]')) q('[data-cop]').onclick = async () => { if (await copiarTexto(c.linha_digitavel)) toast('Linha digitável copiada.'); };
   if (q('[data-canc]')) q('[data-canc]').onclick = () => { m.fechar(); modalCancelarContaPagar(c); };
@@ -263,6 +305,8 @@ async function modalContaPagar(c) {
       <div id="cpf-info" class="small" style="margin:-4px 0 10px"></div>
     </div>
     <label class="campo">Arquivo (boleto, nota ou contrato)<input type="file" id="cpf-arq" accept="${TIPOS_ARQ_CP}"></label>
+    <label class="campo" style="max-width:300px">Senha do PDF<input type="text" id="cpf-senha" maxlength="60" autocomplete="off" placeholder="${c.tem_senha ? 'Guardada: em branco mantém a atual' : 'Se o PDF do boleto tiver senha'}"></label>
+    ${c.tem_senha ? '<label class="check" style="margin:-4px 0 8px"><input type="checkbox" id="cpf-senha-tirar"> Tirar a senha desta conta</label>' : ''}
     <div id="cpf-arq-info" class="small muted" style="margin:-4px 0 10px">${c.arquivo_drive_id ? `Já tem: ${esc(c.arquivo_nome || 'arquivo no Drive')}. Escolha outro só para trocar.` : 'Opcional. PDF ou imagem, até 25 MB. No PDF do boleto, o sistema procura a linha digitável sozinho.'}</div>
     <label class="campo">Quem recebe *<input type="text" id="cpf-ben" list="cpf-bens" maxlength="120" autocomplete="off" value="${esc(c.beneficiario || '')}" placeholder="Ex.: Contador, Enel, Itaú consórcio">
       <datalist id="cpf-bens">${bens.map(b => `<option value="${esc(b.nome)}"></option>`).join('')}</datalist></label>
@@ -343,17 +387,25 @@ async function modalContaPagar(c) {
       info.innerHTML = avisos.join('<br>');
     }, 300);
   };
-  const arq = q('#cpf-arq'), arqInfo = q('#cpf-arq-info');
-  arq.onchange = async () => {
+  const arq = q('#cpf-arq'), arqInfo = q('#cpf-arq-info'), senhaInp = q('#cpf-senha');
+  let senhaGuardada = null;  // a da conta (só é buscada se o PDF pedir)
+  const senhaParaLer = async () => senhaInp.value.trim() || (senhaGuardada ??= await senhaDaConta(c));
+  const lerArquivo = async () => {
     const f = arq.files[0]; if (!f) return;
     if (f.size > 25 * 1024 * 1024) { arq.value = ''; return toast('Arquivo muito grande (máximo 25 MB).', true); }
     arqInfo.textContent = 'O arquivo sobe para o Drive ao salvar.';
     if (forma.value !== 'boleto' || prev.checked || soDigitos(linha.value)) return;
-    let d = ''; try { d = await linhaDoPdf(f); } catch { /* PDF com senha ou ilegível: segue sem a linha */ }
-    if (!d) { arqInfo.textContent = 'O arquivo sobe para o Drive ao salvar. Não achei a linha digitável no PDF: cole-a acima.'; return; }
-    linha.value = fmtLinha(d); linha.oninput();
+    const lido = await lerPdfBoleto(f, await senhaParaLer());
+    if (!lido.linha) {
+      arqInfo.textContent = lido.protegido ? 'O PDF tem senha: escreva a senha no campo "Senha do PDF" e o sistema lê a linha digitável. O arquivo sobe ao salvar.'
+        : 'O arquivo sobe para o Drive ao salvar. Não achei a linha digitável no PDF: cole-a acima.';
+      return;
+    }
+    linha.value = fmtLinha(lido.linha); linha.oninput();
     arqInfo.textContent = 'Linha digitável lida do PDF: confira com o boleto. O arquivo sobe para o Drive ao salvar.';
   };
+  arq.onchange = lerArquivo;
+  senhaInp.onchange = () => { if (arq.files[0] && !soDigitos(linha.value)) lerArquivo(); };
   q('[data-s]').onclick = async e => {
     const b = porNome(ben.value), contaId = valorContaBusca(conta), boleto = forma.value === 'boleto';
     if (contaId === null) return toast('Escolha uma conta do plano da lista (digite o número ou parte do nome).', true);
@@ -363,6 +415,9 @@ async function modalContaPagar(c) {
                 valor: valor.value, vencimento: venc.value, conta_id: contaId, centro_id: centro.value,
                 descricao: q('#cpf-desc').value.trim(), observacao: q('#cpf-obs').value.trim(), recorrente: q('#cpf-rep').value !== 'nao',
                 parcela: q('#cpf-rep').value === 'parcelado' ? q('#cpf-parc').value : '', parcelas: q('#cpf-rep').value === 'parcelado' ? q('#cpf-parcs').value : '' };
+    // senha do PDF (D199): só vai quando foi escrita ou tirada; em branco mantém a da conta
+    if (senhaInp.value.trim()) d.senha = senhaInp.value.trim();
+    else if (q('#cpf-senha-tirar') && q('#cpf-senha-tirar').checked) d.senha = '';
     if (q('#cpf-rep').value === 'parcelado') {
       const pa = Number(d.parcela), pt = Number(d.parcelas);
       if (!(pt >= 2 && pt <= 360 && pa >= 1 && pa <= pt)) return toast('Informe a parcela atual e o total (ex.: parcela 3 de 10).', true);
