@@ -639,6 +639,15 @@ function linhaTarefa(t, ctx, op = {}) {
   }
   // contas que chegaram por e-mail (Contas a pagar Parte 2, D202): abre a janela de confirmação (11-contas-pagar.js)
   if (x.cp_email && !feita) linhas.push(`<button type="button" class="btn link peq" data-tf-cpemail="${esc(x.cp_email)}">Ver e confirmar</button>`);
+  // lembrete de vencimento das contas a pagar: a lista fica fechada na setinha (fn_cp_lembrete_tarefa)
+  if (x.cp_lembrete && !feita) {
+    const formas = typeof FORMAS_CP === 'object' ? FORMAS_CP : {};
+    const cs = (Array.isArray(x.contas) ? x.contas : []).map(c =>
+      `<div class="tf-sub"><b>${esc(c.nome || '')}</b> · ${esc(brl(c.valor))} · ${esc(c.quando || '')}`
+      + `${c.forma ? ' · ' + esc(formas[c.forma] || c.forma) : ''}${c.prevista ? ' <span class="mk mk-amb">Prevista</span>' : ''}</div>`);
+    if (cs.length) linhas.push(blocoExp('tf-l-' + t.id, `Ver ${cs.length} ${cs.length === 1 ? 'conta' : 'contas'}`, cs.join(''), false, 'leve'));
+    linhas.push(`<a href="#/contas-pagar" data-tf-ir>Abrir contas a pagar</a>`);
+  }
   const enviar = t.tipo === 'nota' && !t.compartilhada && !feita && (d.pessoas || []).length
     ? `<button type="button" class="tf-env" data-tf-env="${esc(t.id)}" aria-label="Enviar para outra pessoa" title="Enviar para outra pessoa">➤</button>` : '';
   const info = feita
