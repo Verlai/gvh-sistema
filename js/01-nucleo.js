@@ -7,6 +7,7 @@ const API_GAB_URL = 'https://gvh-n8n.kjb64n.easypanel.host/webhook/gvh-gabaritos
 const API_CIELO_URL = 'https://gvh-n8n.kjb64n.easypanel.host/webhook/gvh-cielo';   // link de pagamento da Cielo (fluxo [GVH] Cielo)
 const API_INTER_URL = 'https://gvh-n8n.kjb64n.easypanel.host/webhook/gvh-inter';   // leitura do extrato do Inter (fluxo [GVH] Inter)
 const API_CPEMAIL_URL = 'https://gvh-n8n.kjb64n.easypanel.host/webhook/gvh-cp-email';   // "Ler e-mails agora" das contas a pagar (fluxo [GVH] Contas por e-mail)
+const API_INTER_PAGAR_URL = 'https://gvh-n8n.kjb64n.easypanel.host/webhook/gvh-inter-pagar';   // enviar e cancelar contas a pagar no Inter (fluxo [GVH] Inter pagamentos)
 // Chave pública (feita para ficar no navegador). Ela só consegue OUVIR o canal de avisos
 // "gvh-mudancas" — não lê nenhuma tabela. Os dados sempre vêm pelo n8n.
 const SUPABASE_URL = 'https://zvcvdfkumjlvwqjdbiiw.supabase.co';
@@ -86,7 +87,7 @@ async function api(acao, dados = {}, silencioso = false, semBarra = false) {
   const barra = semBarra ? 0 : 1;
   setCarregando(barra);
   try {
-    const r = await fetch(acao === 'gabarito_drive' ? API_GAB_URL : (acao === 'cielo_link' || acao === 'cielo_estornar') ? API_CIELO_URL : (acao === 'inter_extrato_atualizar' || acao === 'inter_boleto_emitir' || acao === 'inter_boleto_pdf') ? API_INTER_URL : acao === 'cp_email_ler' ? API_CPEMAIL_URL : API_URL, { method:'POST', headers:{'Content-Type':'application/json'},
+    const r = await fetch(acao === 'gabarito_drive' ? API_GAB_URL : (acao === 'cielo_link' || acao === 'cielo_estornar') ? API_CIELO_URL : (acao === 'inter_extrato_atualizar' || acao === 'inter_boleto_emitir' || acao === 'inter_boleto_pdf') ? API_INTER_URL : acao === 'cp_email_ler' ? API_CPEMAIL_URL : (acao === 'cp_inter_enviar' || acao === 'cp_inter_cancelar') ? API_INTER_PAGAR_URL : API_URL, { method:'POST', headers:{'Content-Type':'application/json'},
                                      body: JSON.stringify({ token: S.token, acao, dados }) });
     let j; try { j = await r.json(); } catch { throw new Error('Resposta inválida do servidor.'); }
     if (Array.isArray(j)) j = j[0];

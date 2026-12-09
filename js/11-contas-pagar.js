@@ -22,6 +22,57 @@ const AUTO_CP = { comissao: ['Comissão', '#/comissoes', 'Comissões'], designer
                   salario: ['Salário', '#/usuarios', 'cadastro do usuário'] };
 const eAutoCP = c => !!AUTO_CP[c.origem];
 const seloAuto = c => eAutoCP(c) ? badge(AUTO_CP[c.origem][0], 'b-digital') : c.origem === 'adiantamento' ? badge('Adiantamento', 'b-digital') : '';
+/* ---------- Enviar ao Inter (Parte 3, D207–D210) ----------
+   O banco decide o que pode ir (c.inter.pode_enviar / motivo); o n8n manda ao Inter e o pagamento fica
+   aguardando a aprovação do João Carlos no app. A baixa continua vindo do extrato. */
+const COR_INTER = { enviando: 'b-cinza', espera: 'b-cinza', aguardando: 'b-ambar', agendado: 'b-azul', cancelando: 'b-cinza', incerto: 'b-vermelho', pago: 'b-verde' };
+const interVivo = c => !!(c.inter && c.inter.situacao && c.inter.situacao !== 'pago');
+const seloInter = c => {
+  const i = c.inter || {};
+  if (i.situacao) return ' ' + badge('Inter: ' + i.rotulo, COR_INTER[i.situacao]);
+  const u = i.ultimo;
+  if (u && ['recusado', 'falhou'].includes(u.situacao) && ['a_pagar', 'prevista'].includes(c.situacao)) return ' ' + badge('Inter: ' + u.rotulo, 'b-vermelho');
+  return '';
+};
+async function enviarAoInter(ids, btn, reenviar) {
+  const cs = ids.map(id => S.cpContas[id]).filter(Boolean);
+  if (!cs.length) return;
+  const total = cs.reduce((s, c) => s + Number(c.valor), 0);
+  const texto = reenviar
+    ? `Enviar de novo "${cs[0].beneficiario}" (${brl(cs[0].valor)})? O sistema cancela no Inter o pagamento que está lá, confere que foi cancelado e só então manda o novo.`
+    : `Enviar ao Inter ${cs.length === 1 ? `"${cs[0].beneficiario}"` : cs.length + ' contas'} (${brl(total)})? Cada pagamento fica agendado para o vencimento (conta vencida: hoje) e só sai depois que o João Carlos aprovar no app do Inter.`;
+  if (!await confirmar(texto, reenviar ? 'Enviar de novo' : 'Enviar ao Inter')) return false;
+  try { await ocupado(btn, () => api('cp_inter_enviar', reenviar ? { id: ids[0], reenviar: true } : { ids })); } catch { return false; }
+  toast(reenviar ? 'Pedido enviado. A situação nova aparece na conta em instantes.' : 'Enviado ao Inter. A situação aparece em cada conta em instantes.');
+  recarregar(); return true;
+}
+async function cancelarNoInter(c, btn) {
+  const pix = c.inter && c.inter.forma === 'pix';
+  if (!pix && !await confirmar(`Cancelar no Inter o pagamento de "${c.beneficiario}" (${brl(c.valor)})? A conta volta para "A pagar".`, 'Cancelar no Inter', true)) return false;
+  let r; try { r = await ocupado(btn, () => api('cp_inter_cancelar', { id: c.id })); } catch { return false; }
+  if (r && r.pix_app) { await confirmar(r.mensagem || 'Recuse este Pix no app do Inter.', 'Entendi'); return true; }
+  toast('Cancelando no Inter. A conta volta para "A pagar" quando o Inter confirmar.');
+  recarregar(); return true;
+}
+async function liberarInter(c, btn) {
+  if (!await confirmar('Liberar esta conta? Use só depois de conferir no app do Inter que o pagamento NÃO foi criado. Senão ela pode ser paga duas vezes.', 'Liberar', true)) return false;
+  try { await ocupado(btn, () => api('cp_inter_liberar', { id: c.id })); } catch { return false; }
+  toast('Conta liberada. Ela pode ser enviada ao Inter de novo.'); recarregar(); return true;
+}
+// barra "Enviar ao Inter (N contas, R$ X)" das caixinhas da lista
+function ligarCaixinhasInter(el) {
+  const barra = el.querySelector('#cp-inter-barra'); if (!barra) return;
+  const marcadas = () => [...el.querySelectorAll('[data-cp-marca]:checked')].map(x => x.dataset.cpMarca);
+  const desenhar = () => {
+    const ids = marcadas(), total = ids.reduce((s, id) => s + Number((S.cpContas[id] || {}).valor || 0), 0);
+    barra.style.display = ids.length ? 'flex' : 'none';
+    barra.querySelector('[data-txt]').textContent = `${ids.length} conta(s) marcada(s) · ${brl(total)}`;
+  };
+  el.querySelectorAll('[data-cp-marca]').forEach(x => x.onchange = desenhar);
+  barra.querySelector('[data-enviar]').onclick = e => enviarAoInter(marcadas(), e.currentTarget);
+  barra.querySelector('[data-limpar]').onclick = () => { el.querySelectorAll('[data-cp-marca]').forEach(x => x.checked = false); desenhar(); };
+}
+
 const linkBoleto = c => c.arquivo_drive_id && /^[A-Za-z0-9_-]{10,}$/.test(c.arquivo_drive_id)
   ? `https://drive.google.com/file/d/${c.arquivo_drive_id}/view` : '';
 
@@ -156,7 +207,9 @@ rota('contas-pagar', async (_p, el) => {
         <button class="btn peq prim" data-cp-confirmar>Ver e confirmar</button></p>` : '';
       return blocoExp('cp-g-' + k, resumo, topoGrupo + tabelaContasPagar(cs), abrir || ['a_confirmar', 'vencida', 'hoje', 'semana'].includes(k));
     }).join('');
-    corpo = busca + cartoes + (contas.length ? `<div class="lista-exp">${grupos}</div>` : `<div class="vazio">${ativos.length ? 'Nenhuma conta neste filtro.' : 'Nenhuma conta em aberto.'}</div>`) + totalFiltro;
+    const barraInter = `<div id="cp-inter-barra" class="painel" style="position:sticky;top:0;z-index:5;margin-bottom:10px;padding:8px 12px;display:none;gap:10px;align-items:center;flex-wrap:wrap">
+      <span class="small" data-txt></span><button class="btn prim peq" data-enviar>Enviar ao Inter</button><button class="btn link peq" data-limpar>Desmarcar</button></div>`;
+    corpo = busca + cartoes + barraInter + (contas.length ? `<div class="lista-exp">${grupos}</div>` : `<div class="vazio">${ativos.length ? 'Nenhuma conta neste filtro.' : 'Nenhuma conta em aberto.'}</div>`) + totalFiltro;
   } else {
     const pagas = f.aba === 'pagas';
     corpo = busca + `<p class="small" style="margin:0 0 10px">${pagas ? 'Pagas' : 'Canceladas'} de ${data(de)} a ${data(ate)}: <b>${esc(r.total)}</b> conta(s) · <b class="num">${brl(r.soma)}</b></p>`
@@ -185,7 +238,10 @@ rota('contas-pagar', async (_p, el) => {
         Ficam "previstas" até o mês ou a semana terminar. Pagar aqui marca na outra tela (e o contrário). Se o valor de um período já pago mudar, a diferença entra na conta seguinte da pessoa.
         Para a baixa automática do Pix, preencha o CPF/CNPJ do vendedor ou do designer em "Quem recebe".<br>
         <b>Salário</b> dos usuários: cadastre em <a href="#/usuarios">Usuários</a> (bloco "Salário"). A conta nasce todo mês, vence no dia combinado (se cair em fim de semana ou feriado, no dia útil anterior) e mostra o valor líquido:
-        salário − adiantamentos − descontos. Adiantamento é uma conta própria, no dia em que o dinheiro sai; se for cancelado, o valor volta para o salário. Quem não é usuário entra como conta comum, repetida todo mês.</p>`, false, 'leve')}
+        salário − adiantamentos − descontos. Adiantamento é uma conta própria, no dia em que o dinheiro sai; se for cancelado, o valor volta para o salário. Quem não é usuário entra como conta comum, repetida todo mês.<br>
+        <b>Enviar ao Inter</b> (boleto pela linha digitável, Pix pela chave): marque as contas na lista e use "Enviar ao Inter", ou abra a conta. O pagamento fica agendado para o vencimento (vencida: hoje; boleto em fim de semana: dia útil seguinte) e só sai depois que o João Carlos aprovar no app do Inter.
+        A situação ("aguardando aprovação", "agendado") se atualiza a cada 15 minutos. Se o Inter recusar ou o pagamento for cancelado ou expirar, a conta volta para "A pagar" e a Fátima recebe uma tarefa. A baixa continua vindo do extrato.
+        Enquanto a conta está no Inter, não dá para editar, cancelar ou marcar como paga. Boleto: "Cancelar no Inter" ou "Enviar de novo" (cancela o anterior antes). Pix: o Inter não deixa cancelar pela API; recuse no app.</p>`, false, 'leve')}
     </div>`;
   $('#cp-nova').onclick = () => modalContaPagar();
   $('#cp-ler-email').onclick = e => lerEmailsContas(e.target);
@@ -214,15 +270,17 @@ rota('contas-pagar', async (_p, el) => {
   $$('[data-cp-copiar]').forEach(b => b.onclick = async () => { const c = S.cpContas[b.dataset.cpCopiar]; if (c && await copiarTexto(c.linha_digitavel)) toast('Linha digitável copiada.'); });
   $$('[data-cp-chave]').forEach(b => b.onclick = async () => { const c = S.cpContas[b.dataset.cpChave]; if (c && await copiarTexto(c.chave_pix)) toast('Chave Pix copiada.'); });
   $$('[data-cp-pagar]').forEach(b => b.onclick = () => modalBaixarContaPagar(S.cpContas[b.dataset.cpPagar]));
+  ligarCaixinhasInter(el);
 });
 
 // a conta prevista fica no grupo da data dela, com o selo "Prevista" (valor ainda a confirmar)
 function tabelaContasPagar(cs) {
   return `<div class="tabela-wrap"><table>
-    <thead><tr><th>Vence</th><th>Quem recebe</th><th>Conta</th><th class="dir">Valor</th><th></th></tr></thead>
+    <thead><tr><th style="width:26px"></th><th>Vence</th><th>Quem recebe</th><th>Conta</th><th class="dir">Valor</th><th></th></tr></thead>
     <tbody>${cs.map(c => `<tr>
+      <td>${c.inter && c.inter.pode_enviar ? `<input type="checkbox" data-cp-marca="${esc(c.id)}" title="Marcar para enviar ao Inter">` : ''}</td>
       <td class="num">${data(c.vencimento)}</td>
-      <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A confirmar', 'b-azul') : ''}${c.situacao === 'prevista' ? ' ' + badge('Prevista', 'b-cinza') : ''}
+      <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A confirmar', 'b-azul') : ''}${c.situacao === 'prevista' ? ' ' + badge('Prevista', 'b-cinza') : ''}${seloInter(c)}
         <div class="small muted">${esc([FORMAS_CP[c.forma] || '', c.descricao].filter(Boolean).join(' · '))}</div></td>
       <td class="small">${c.conta_id ? esc(nomeConta(c.conta_id)) : '<span class="muted">sem conta</span>'}</td>
       <td class="dir num">${brl(c.valor)}${c.situacao === 'prevista' ? '<div class="small muted">previsto</div>' : ''}</td>
@@ -230,7 +288,7 @@ function tabelaContasPagar(cs) {
         ${c.linha_digitavel ? `<button class="btn link peq" data-cp-copiar="${esc(c.id)}" title="Copiar a linha digitável">Copiar linha</button>` : ''}
         ${c.forma === 'pix' && c.chave_pix ? `<button class="btn link peq" data-cp-chave="${esc(c.id)}" title="Copiar a chave Pix">Copiar chave</button>` : ''}
         ${linkBoleto(c) ? `<a class="btn link peq" href="${esc(linkBoleto(c))}" target="_blank" rel="noopener">Boleto</a>` : ''}
-        ${eAutoCP(c) && c.situacao === 'prevista' ? '' : `<button class="btn link peq" data-cp-pagar="${esc(c.id)}">Paga</button>`}
+        ${(eAutoCP(c) && c.situacao === 'prevista') || interVivo(c) ? '' : `<button class="btn link peq" data-cp-pagar="${esc(c.id)}">Paga</button>`}
         <button class="btn link peq" data-cp-ver="${esc(c.id)}">Ver</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -240,8 +298,18 @@ function verContaPagar(id) {
   const aberta = ['prevista', 'a_conferir', 'a_pagar'].includes(c.situacao);
   const auto = eAutoCP(c), [, rotaAuto, telaAuto] = AUTO_CP[c.origem] || [];
   const linha = (rot, v) => v ? `<tr><td class="muted small" style="width:130px">${esc(rot)}</td><td>${v}</td></tr>` : '';
+  const it = c.inter || {}, vivo = interVivo(c);
+  const txtInter = it.situacao ? `${badge(it.rotulo, COR_INTER[it.situacao])} <span class="small muted">${esc([
+      it.data_pagamento && (it.forma === 'pix' ? 'Pix' : 'boleto') + ' para ' + data(it.data_pagamento),
+      it.enviado_em && 'enviado ' + dataHora(it.enviado_em) + (it.enviado_por ? ' por ' + it.enviado_por : '')].filter(Boolean).join(' · '))}</span>`
+      + (it.pix_recusar_no_app ? '<div class="small muted">Para cancelar este Pix, recuse no app do Inter (a API não cancela Pix).</div>' : '')
+      + (it.situacao === 'incerto' ? '<div class="small">Confira no app do Inter se o pagamento foi criado. Se não foi, use "Liberar".</div>' : '')
+      + (it.erro ? `<div class="small muted">${esc(it.erro)}</div>` : '')
+    : it.ultimo ? `${badge(it.ultimo.rotulo, ['recusado', 'falhou'].includes(it.ultimo.situacao) ? 'b-vermelho' : 'b-cinza')} <span class="small muted">${esc([dataHora(it.ultimo.em), it.ultimo.erro].filter(Boolean).join(' · '))}</span>`
+    : '';
   const m = abrirModal({ titulo: c.beneficiario, largo: true, corpo: `
-    <p style="margin:0 0 10px">${badge(...SITUACAO_CP[c.situacao])} ${seloAuto(c)} ${seloRepete(c, true)}</p>
+    <p style="margin:0 0 10px">${badge(...SITUACAO_CP[c.situacao])} ${seloAuto(c)} ${seloRepete(c, true)}${seloInter(c)}</p>
+    ${aberta && !it.situacao && !it.pode_enviar && it.motivo && ['boleto', 'pix'].includes(c.forma) ? `<p class="small muted" style="margin:0 0 10px">Enviar ao Inter: ${esc(it.motivo)}</p>` : ''}
     ${c.origem === 'salario' ? `<p class="small muted" style="margin:0 0 10px">Salário calculado pelo sistema a partir do bloco "Salário" no <a href="${rotaAuto}">${esc(telaAuto)}</a>:
       salário − adiantamentos − descontos. O valor muda sozinho quando um adiantamento ou desconto é lançado ou cancelado. Para mudar o salário ou lançar adiantamento e desconto, abra a pessoa em Usuários.</p>`
       : c.origem === 'adiantamento' ? `<p class="small muted" style="margin:0 0 10px">Adiantamento de salário. Já está descontado do salário do mês. Se cancelar, o valor volta para o salário.</p>`
@@ -262,6 +330,7 @@ function verContaPagar(id) {
       ${linha('Senha do PDF', c.tem_senha ? '<span id="cp-senha-v">••••••</span> <button class="btn link peq" data-senha-ver>Ver</button> <button class="btn link peq" data-senha-cop>Copiar</button>' : '')}
       ${linha('CPF/CNPJ', c.documento ? esc(fmtDoc(c.documento)) : '')}
       ${linha('Observação', esc(c.observacao || ''))}
+      ${linha('No Inter', txtInter)}
       ${linha('Paga em', c.pago_em ? `${esc(data(c.pago_em))} · ${brl(c.valor_pago)} · ${c.pago_como === 'extrato' ? 'pelo extrato' : 'à mão (fora do extrato)'}` : '')}
       ${linha('No extrato', c.movimento ? `${esc(data(c.movimento.data))} · ${esc(c.movimento.descricao || '')} · ${brl(c.movimento.valor)}` : '')}
       ${linha('Cancelada', c.cancelado_em ? `${esc(dataHora(c.cancelado_em))} · ${esc(c.cancelado_motivo || '')}` : '')}
@@ -269,16 +338,24 @@ function verContaPagar(id) {
     </tbody></table>`,
     rodape: `<button class="btn" data-v>Fechar</button>
       <button class="btn" data-ben>Quem recebe</button>
-      ${aberta && !auto ? '<button class="btn" data-canc>Cancelar conta</button>' : ''}
-      ${aberta && !auto && c.origem !== 'adiantamento' ? '<button class="btn" data-ed>Editar</button>' : ''}
+      ${aberta && !auto && !vivo ? '<button class="btn" data-canc>Cancelar conta</button>' : ''}
+      ${aberta && !auto && !vivo && c.origem !== 'adiantamento' ? '<button class="btn" data-ed>Editar</button>' : ''}
+      ${it.pode_liberar ? '<button class="btn" data-int-lib>Liberar</button>' : ''}
+      ${it.pode_cancelar ? '<button class="btn" data-int-can>Cancelar no Inter</button>' : ''}
+      ${it.pode_reenviar ? '<button class="btn" data-int-re>Enviar de novo</button>' : ''}
+      ${it.pode_enviar ? '<button class="btn prim" data-int-env>Enviar ao Inter</button>' : ''}
       ${aceitaArquivoCP(c) && c.arquivo_drive_id ? '<button class="btn" data-arq-tirar>Tirar boleto</button>' : ''}
       ${aceitaArquivoCP(c) ? `<button class="btn" data-arq>${c.arquivo_drive_id ? 'Trocar boleto' : 'Anexar boleto'}</button>` : ''}
       ${c.situacao === 'paga' ? '<button class="btn" data-desf>Desfazer a baixa</button>' : ''}
       ${c.linha_digitavel && aberta ? '<button class="btn" data-cop>Copiar linha</button>' : ''}
       ${c.situacao === 'a_conferir' ? '<button class="btn prim" data-cfm>Confirmar (e-mail)</button>' : ''}
-      ${aberta && !(auto && c.situacao === 'prevista') && c.situacao !== 'a_conferir' ? '<button class="btn prim" data-pg>Marcar como paga</button>' : ''}` });
+      ${aberta && !vivo && !(auto && c.situacao === 'prevista') && c.situacao !== 'a_conferir' ? `<button class="btn ${it.pode_enviar ? '' : 'prim'}" data-pg>Marcar como paga</button>` : ''}` });
   const q = s => m.el.querySelector(s);
   q('[data-v]').onclick = m.fechar;
+  if (q('[data-int-env]')) q('[data-int-env]').onclick = async e => { if (await enviarAoInter([c.id], e.currentTarget)) m.fechar(); };
+  if (q('[data-int-re]')) q('[data-int-re]').onclick = async e => { if (await enviarAoInter([c.id], e.currentTarget, true)) m.fechar(); };
+  if (q('[data-int-can]')) q('[data-int-can]').onclick = async e => { if (await cancelarNoInter(c, e.currentTarget)) m.fechar(); };
+  if (q('[data-int-lib]')) q('[data-int-lib]').onclick = async e => { if (await liberarInter(c, e.currentTarget)) m.fechar(); };
   q('[data-ben]').onclick = () => { m.fechar(); modalBeneficiarioCP(c.beneficiario_id); };
   if (q('[data-chave]')) q('[data-chave]').onclick = async () => { if (await copiarTexto(c.chave_pix)) toast('Chave Pix copiada.'); };
   if (q('[data-ed]')) q('[data-ed]').onclick = () => { m.fechar(); modalContaPagar(c); };
