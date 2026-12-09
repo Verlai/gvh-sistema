@@ -156,7 +156,7 @@ function barraFiltroArte({ artes, filtro, busca, aoFiltrar, idBusca, designers, 
         placeholder="Número do pedido ou nome do cliente"></label>
       ${vendedores && vendedores.length ? `<label class="campo">Vendedor<select id="${idVend}"><option value="">Todos</option>
         ${vendedores.map(v => `<option value="${v.id}" ${vendSel === v.id ? 'selected' : ''}>${esc(v.nome)}</option>`).join('')}</select></label>` : ''}
-      ${designers && designers.length ? `<label class="campo">Designer<select id="${idDes}"><option value="">Todas</option>
+      ${designers && designers.length ? `<label class="campo">Designer<select id="${idDes}"><option value="">Todos</option>
         ${designers.map(d => `<option value="${d.id}" ${desSel === d.id ? 'selected' : ''}>${esc(d.nome)}</option>`).join('')}</select></label>` : ''}
     </div>
     ${chipsFiltroArte(artes, filtro, aoFiltrar, true)}
@@ -195,7 +195,7 @@ const artePrincipal = (lista, modo) => { const o = ORDEM_PRINCIPAL[modo === 'des
 function entregaCurta(lista) {
   const p = lista[0], u = lista.map(a => a.urgencia).find(x => x && x.dias_para_entrega != null) || {}, d = u.dias_para_entrega;
   const txt = d == null ? (p.data_prevista_entrega ? 'Entrega ' + data(p.data_prevista_entrega) : 'Sem previsão')
-    : d < 0 ? 'Entrega atrasada' : d === 0 ? 'Entrega hoje' : d === 1 ? 'Entrega amanhã' : 'Entrega ' + data(p.data_prevista_entrega);
+    : d < 0 ? 'Entrega atrasada' : d === 0 ? 'Entrega hoje' : d === 1 ? 'Entrega amanhã' : 'Em dia · ' + data(p.data_prevista_entrega);
   const forte = d != null && d <= 1, cor = d != null && d <= 0 ? 'var(--vermelho)' : d === 1 ? '#9a6410' : 'var(--texto-2)';
   const urg = lista.some(a => a.urgente || urgenteProducao(a.urgencia));
   return `<span class="small" style="color:${cor};font-weight:${forte ? 600 : 400};white-space:nowrap">${txt}</span>${urg ? ' ' + badge('URGENTE', 'b-vermelho') : ''}`;
@@ -205,13 +205,20 @@ function listaArtesResumo(artes, modo) {
   if (!artes.length) return '<div class="painel"><div class="vazio">Nenhuma arte por aqui.</div></div>';
   const porPedido = new Map();
   artes.forEach(a => { if (!porPedido.has(a.pedido_id)) porPedido.set(a.pedido_id, []); porPedido.get(a.pedido_id).push(a); });
-  return `<div class="painel lista-artes" style="padding:0">${[...porPedido.values()].map(lista => {
+  // (09/12) colunas: pedido · cliente (materiais um embaixo do outro) / situação da arte / vendedor / designer / prazo
+  const d = modo === 'designer', cls = d ? 'linha-arte sem-des' : 'linha-arte';
+  return `<div class="painel lista-artes" style="padding:0">
+    <div class="${cls} cab-lista" aria-hidden="true"><div>Pedido · cliente</div><div>Arte</div><div>Vendedor</div>${d ? '' : '<div>Designer</div>'}<div class="dir">Prazo</div></div>
+    ${[...porPedido.values()].map(lista => {
     const p = lista[0], prin = artePrincipal(lista, modo), mats = [...new Set(lista.map(a => a.item_descricao))];
     const iguais = lista.filter(a => a !== prin && a.situacao === prin.situacao).length;
-    return `<a class="linha-arte" href="#/arte-pedido/${p.pedido_id}">
-      <div style="min-width:0"><b>Pedido ${esc(p.pedido_numero)}</b> · ${esc(p.cliente_nome || 'Sem cliente')}
-        <div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(mats.slice(0, 2).join(' · '))}${mats.length > 2 ? ` · +${mats.length - 2}` : ''}</div></div>
-      <div>${chipArte(prin, modo)}${iguais ? ` <span class="small muted">+${iguais}</span>` : ''}${modo !== 'designer' && prin.designer_nome ? `<div class="small muted" style="margin-top:3px">${esc(prin.designer_nome)}</div>` : ''}</div>
+    const des = [...new Set(lista.map(a => a.designer_nome).filter(Boolean))];
+    return `<a class="${cls}" href="#/arte-pedido/${p.pedido_id}">
+      <div style="min-width:0"><b>${esc(p.pedido_numero)}</b> · ${esc(p.cliente_nome || 'Sem cliente')}
+        ${mats.map(m => `<div class="small muted cortar">${esc(m)}</div>`).join('')}</div>
+      <div>${chipArte(prin, modo)}${iguais ? ` <span class="small muted">+${iguais}</span>` : ''}</div>
+      <div class="small">${esc(p.vendedor_nome || '—')}</div>
+      ${d ? '' : `<div class="small">${des.length ? `<b>${esc(des.join(', '))}</b>` : '<span class="muted">Sem designer</span>'}</div>`}
       <div class="dir">${entregaCurta(lista)}</div></a>`;
   }).join('')}</div>`;
 }
@@ -271,9 +278,8 @@ function passoArteAcoes(a, modo, podeMexer) {
     if (a.item_id && naArte && s !== 'cancelada') mais.push(B('Enviar arquivo', `modalEnviarArteDesigner('${id}')`));
   } else {
     const comDesigner = a.designer_nome ? ` (${esc(a.designer_nome)})` : '';
-    if (!a.designer_id && ['a_fazer', 'em_criacao', 'em_alteracao'].includes(s)) texto = 'Arte sem designer: escolha o designer do pedido.';
-    else if (s === 'a_fazer') texto = `Com o designer${comDesigner}: ainda não começou.`;
-    else if (s === 'em_criacao' || s === 'em_alteracao') texto = `Com o designer${comDesigner}: fazendo a arte.`;
+    // (09/12) "Com o designer…" saiu: a situação já aparece nos passos e o designer no topo do bloco
+    if (!a.designer_id && ['a_fazer', 'em_criacao', 'em_alteracao'].includes(s)) texto = 'Sem designer.';
     else if (s === 'aguardando_cliente') { texto = 'A prova está com o cliente.';
       if (podeMexer) bot.push(B('Cliente aprovou', `arteSituacao('${id}','aprovada')`), B('Cliente pediu alteração', `modalAlteracaoCliente('${id}')`)); }
     else if (s === 'pausada') { texto = 'O cliente pediu mudança no material. Ajuste o item no pedido e devolva para o designer.';
@@ -291,7 +297,8 @@ function passoArteAcoes(a, modo, podeMexer) {
     } else bot = [];
   }
   if (a.item_id) mais.push(B('Conversa' + (a.ultima_mensagem_em ? ' •' : ''), `modalConversaArte('${id}')`));
-  if (!d && a.item_id) mais.push(B('Testar arquivo do cliente', `testarArquivo('${a.item_id}')`));
+  // testar o arquivo do cliente (abre o montador; dá para usar o arquivo como arte): à vista enquanto a arte está em andamento
+  if (!d && a.item_id) (naArte && !['pronta', 'resolvida_vendedor', 'cancelada'].includes(s) ? bot : mais).push(B('Testar arquivo do cliente', `testarArquivo('${a.item_id}')`));
   return { texto, bot, mais };
 }
 // Nome do modelo: o designer no modelo dele; vendedor/Diretor quando podem mexer na arte (o banco confere de novo)
@@ -329,9 +336,9 @@ function blocoMaterialArte(as, modo, o = {}) {
   const it = as[0], u = it.urgencia, podeMexer = o.podeMexer !== false;
   const urg = as.some(a => a.urgente) || urgenteProducao(u);
   const ativa = as.some(a => ['a_fazer', 'em_criacao', 'aguardando_cliente', 'em_alteracao', 'pausada', 'aprovada'].includes(a.situacao));
-  return `<div class="material-arte">
+  return `<div class="material-arte${o.compacto ? ' compacto' : ''}">
     <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline">
-      <h3 style="font-size:16px;font-weight:700;margin:0">${esc(it.item_descricao)} <span class="small muted" style="font-weight:400">${it.quantidade ? num(it.quantidade) + ' un' : ''}</span></h3>
+      <h3 class="tit-material">${esc(it.item_descricao)} <span class="small muted" style="font-weight:400">${it.quantidade ? num(it.quantidade) + ' un' : ''}</span></h3>
       <div>${urg ? badge('URGENTE', 'b-vermelho') : ''}${modo !== 'designer' && as.some(a => a.falta_pagamento) ? ' ' + badge('Falta pagamento', 'b-ambar') : ''}${seloConferencia(u && u.conferencia)}</div></div>
     ${linhaGabaritoCurta(u)}
     ${as.length > 1 && as.some(a => a.valor != null) ? `<div class="small muted" style="margin-top:4px">${as.length} modelos · ${brl(as.reduce((s, a) => s + Number(a.valor || 0), 0))} para o designer</div>` : ''}
@@ -344,7 +351,7 @@ function blocoMaterialArte(as, modo, o = {}) {
         ${passosArte(a)}
         ${caixaAlteracao(a)}
         ${a.instrucoes ? `<div class="small" style="margin-top:6px"><b>Instruções do vendedor:</b> ${esc(a.instrucoes)}</div>` : ''}
-        <div class="proximo-passo"><div class="o-que">${ac.texto}</div>${ac.bot.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${ac.bot.join('')}</div>` : ''}</div>
+        ${ac.texto || ac.bot.length ? `<div class="proximo-passo">${ac.texto ? `<div class="o-que">${ac.texto}</div>` : ''}${ac.bot.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${ac.bot.join('')}</div>` : ''}</div>` : ''}
         ${blocoExp('mais-arte-' + a.id, 'Mais opções e detalhes', `
           ${ac.mais.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${ac.mais.join('')}</div>` : ''}
           ${linhaProva(a)}
@@ -730,35 +737,37 @@ async function preencherArtesPedido(el, p) {
   const podeMexer = pode('cria_pedidos') || gerenciaArtes();
   const itens = p.itens.filter(i => i.status !== 'cancelado');
 
+  // (09/12) bloco enxuto: designer no topo, um bloco menor por material; os arquivos do pedido ficam no fim do mesmo painel
+  const nomeDes = (designers.find(d => d.id === desPedido) || {}).nome || artes.find(a => a.designer_nome)?.designer_nome || '';
   alvo.innerHTML = `
-    <div class="painel-cab"><h2>Artes ${artes.length && artes[0].vendedor_nome ? tagPessoa(artes[0].vendedor_nome, artes[0].vendedor_cor, 'vendedor') : ''}
-        ${p.prova_chave ? `<button class="btn link peq" onclick="copiarLinkProva('${p.prova_chave}')" title="Link de aprovação das provas deste pedido (sempre o mesmo)">Copiar link de aprovação</button>` : ''}</h2>
-      ${podeMexer && designers.length ? `<label class="campo" style="margin:0;min-width:220px">Designer do pedido
-        <select id="des-pedido">
-          <option value="">Sem designer</option>
-          ${designers.map(d => `<option value="${d.id}" ${desPedido === d.id ? 'selected' : ''}>${esc(d.nome)}</option>`).join('')}
-        </select></label>
-        ${desPedido ? `<div style="align-self:flex-end;padding-bottom:10px">${tagPessoa((designers.find(d => d.id === desPedido) || {}).nome, (designers.find(d => d.id === desPedido) || {}).cor, 'designer')}</div>` : ''}` : ''}
+    <div class="painel-cab"><h2>Artes</h2>
+      <div class="cab-artes">
+        ${p.prova_chave ? `<button class="btn link peq" onclick="copiarLinkProva('${p.prova_chave}')" title="Link de aprovação das provas deste pedido (sempre o mesmo)">Copiar link de aprovação</button>` : ''}
+        ${podeMexer && designers.length && p.status !== 'cancelado' ? `<label class="small muted cab-des">Designer
+          <select id="des-pedido" aria-label="Designer do pedido">
+            <option value="">Sem designer</option>
+            ${designers.map(d => `<option value="${d.id}" ${desPedido === d.id ? 'selected' : ''}>${esc(d.nome)}</option>`).join('')}
+          </select></label>` : `<span class="small muted">Designer: <b>${esc(nomeDes || 'sem designer')}</b></span>`}
+      </div>
     </div>
     ${itens.length ? itens.map(i => {
       const as = artes.filter(a => a.item_id === i.id && a.situacao !== 'cancelada');
       const naArte = ITEM_NA_ARTE.includes(i.status);
       if (i.sem_arte || !as.length) return `
-        <div class="material-arte"><b>${esc(i.descricao)}</b> <span class="small muted">${num(i.quantidade)} un</span>
-          ${i.sem_arte ? badge('Não precisa de arte', 'b-cinza') : '<span class="small muted">· sem arte</span>'}
-          <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-            ${podeMexer && naArte && i.sem_arte ? `<button class="btn peq" onclick="alternarSemArte('${i.id}',false)">Este item precisa de arte</button>` : ''}
-            <button class="btn peq" onclick="testarArquivo('${i.id}')">Testar arquivo do cliente</button></div></div>`;
+        <div class="material-arte compacto" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+          <span><b>${esc(i.descricao)}</b> <span class="small muted">${num(i.quantidade)} un ·</span> ${i.sem_arte ? '<span class="small muted">não precisa de arte</span>' : '<span class="small muted">sem arte</span>'}</span>
+          <span style="display:flex;gap:6px;flex-wrap:wrap">
+            ${podeMexer && naArte && i.sem_arte ? `<button class="btn peq" onclick="alternarSemArte('${i.id}',false)">Precisa de arte</button>` : ''}
+            ${naArte ? `<button class="btn peq" onclick="testarArquivo('${i.id}')">Testar arquivo do cliente</button>` : ''}</span></div>`;
       const extra = podeMexer && naArte && p.status !== 'cancelado' ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
           <label class="small muted" title="Quantos modelos (artes diferentes) o item tem; cada um tem prova e aprovação próprias">Modelos <input type="number" min="1" max="20" value="${as.length}" style="width:64px" data-qtd-artes="${i.id}"></label>
           <button class="btn peq" onclick="alternarSemArte('${i.id}',true)">Não precisa de arte</button></div>` : '';
-      return blocoMaterialArte(as, 'interno', { podeMexer: podeMexer && p.status !== 'cancelado', extraItem: extra });
-    }).join('') : '<p class="small muted" style="margin:0">Nenhum item ativo.</p>'}
-    <div style="margin-top:10px">${blocoExp('ajuda-artes', 'Como funciona', '<p class="small muted" style="margin:0">O item sai da etapa de arte quando todos os modelos (artes) dele tiverem o arquivo pronto para impressão. Cada modelo tem prova e aprovação próprias. Arte final enviada pelo vendedor marca a arte como resolvida por ele, sem pagamento ao designer.</p>', false, 'leve')}</div>`;
+      return blocoMaterialArte(as, 'interno', { podeMexer: podeMexer && p.status !== 'cancelado', extraItem: extra, compacto: true });
+    }).join('') : '<p class="small muted" style="margin:0">Nenhum item ativo.</p>'}`;
 
   const sel = alvo.querySelector('#des-pedido');
   if (sel) sel.onchange = async () => {
-    try { await api('pedido_designer', { pedido_id: p.id, designer_id: sel.value || null }); toast('Designer do pedido atualizada.'); recarregar(); }
+    try { await api('pedido_designer', { pedido_id: p.id, designer_id: sel.value || null }); toast('Designer do pedido atualizado.'); recarregar(); }
     catch (e) { toast(e.message, true); sel.value = desPedido; }
   };
   ligarSelectsGabarito(alvo);

@@ -29,17 +29,9 @@ rota('producao', async (_p, el) => {
         <div style="flex:2;padding-bottom:6px">${blocoExp('como-producao', 'Como funciona', '<p class="small muted" style="margin:0">Confira item por item com cada fornecedor. A previsão de produção é só referência (atrasados aparecem primeiro). Marque o que já está pronto e vindo para o balcão: a barra de baixo aparece com "Marcar como despachado". Itens prontos no site do fornecedor já passam sozinhos para Despachado.</p>', false, 'leve')}</div></div>`
       + (prod.length ? Object.entries(grupos).map(([nome, lista]) => `<div class="grupo-forn">
         <h3>${despacha ? `<input type="checkbox" class="sel-forn" title="Marcar todos de ${esc(nome)}" aria-label="Marcar todos de ${esc(nome)}">` : ''}${esc(nome)} <span class="badge b-cinza">${lista.length}</span> <span class="small" style="font-weight:400">${linkAcessoFornecedor(lista[0].fornecedor_id)}</span></h3>
-        <div class="tabela-wrap"><table><thead><tr>${despacha ? '<th style="width:28px"></th>' : ''}<th>Pedido</th><th>Item</th><th>Código do fornecedor</th><th>Previsão de produção</th><th>Previsão de entrega</th><th>Em produção há</th><th></th></tr></thead><tbody>
-        ${lista.sort((a, b) => (b.producao_atrasada - a.producao_atrasada) || String(a.prazo_producao).localeCompare(String(b.prazo_producao))).map(i => `<tr>
-          ${despacha ? `<td><input type="checkbox" class="sel-item sel-desp" value="${i.id}" aria-label="Selecionar item"></td>` : ''}
-          <td><a href="#/pedido/${i.pedido_id}"><b>${esc(i.pedido_numero)}</b></a><div class="small muted">${esc(i.cliente_nome)}</div></td>
-          <td>${esc(i.descricao)}${linkArte(i)}${etqPag(i)}${seloDigital(i.digital)}${seloConferencia(i.conferencia, i.status)}<div class="small muted">${num(i.quantidade)} un</div>${i.lucro ? `<div>${linhaLucro(i.lucro, i.id)}</div>` : ''}<div data-arq-item="${i.id}"></div>${i.observacao ? `<div class="small" style="margin-top:4px"><span class="muted">Obs. interna:</span> ${esc(i.observacao)}</div>` : ''}${infoAcabamento(i)}</td>
-          <td>${esc(i.codigo_producao)}</td>
-          <td class="num" style="${i.producao_atrasada ? 'color:var(--vermelho);font-weight:500' : ''}">${data(i.prazo_producao)}${i.producao_atrasada ? ' · atrasado' : ''}</td>
-          <td class="num">${data(i.data_prevista_entrega)}</td>
-          <td class="num">${i.dias_no_status} ${i.dias_no_status == 1 ? 'dia' : 'dias'}</td>
-          <td class="dir" style="white-space:nowrap"><button class="btn peq" onclick="modalItemProd('${i.id}')">Ajustar</button></td>
-        </tr>`).join('')}</tbody></table></div></div>`).join('') : '<div class="vazio">Nenhum item em produção.</div>')
+        <div class="tabela-wrap"><table class="tab-pre tab-abre" data-abre="prodAberto"><thead><tr>${despacha ? '<th style="width:28px"></th>' : ''}<th>Pedido</th><th>Item</th><th>Código do fornecedor</th><th>Previsão de produção</th><th>Previsão de entrega</th><th></th></tr></thead>
+        ${lista.sort((a, b) => (b.producao_atrasada - a.producao_atrasada) || String(a.prazo_producao).localeCompare(String(b.prazo_producao))).map(i => linhaProducao(i, despacha)).join('')}
+        </table></div></div>`).join('') : '<div class="vazio">Nenhum item em produção.</div>')
       + (despacha && prod.length ? `<div class="barra-acao" id="barra-desp" hidden><b id="n-desp"></b><span class="small" style="opacity:.8;flex:1">Pronto e vindo para o balcão?</span>
           <button class="btn peq" id="btn-limpar-desp" type="button">Limpar</button><button class="btn prim peq" id="btn-despachar" type="button">Marcar como despachado</button></div>` : '');
   }
@@ -51,6 +43,7 @@ rota('producao', async (_p, el) => {
     <div class="painel">${corpo}</div>`;
   if ($('#f-forn')) $('#f-forn').onchange = e => { S.cache.fornProd = e.target.value; recarregar(); };
   if (aba === 'pre_impressao') ligarPreImpressao(el);
+  ligarLinhasQueAbrem(el);
   preencherArtesFinais(el);
   // aviso (sem bloquear) quando a previsão de produção passa da previsão de entrega
   const avisarPrev = inp => { const a = inp.parentElement.querySelector('.aviso-prev'); if (!a) return;
@@ -118,7 +111,7 @@ function htmlPreImpressao(pre, { criaForn, podeDevolverArte }) {
       i.pedido_sem_pagamento ? '<span class="mk mk-amb">Falta pagamento</span>' : '',
       i.digital && i.digital.digital ? '<span class="mk mk-dig">Digital</span>' : '',
       i.refile ? '<span class="mk mk-cinza" title="Pedir formato maior e refilar">Refile</span>' : '',
-      i.precisa_acabamento ? `<span class="mk mk-amb" title="${esc(i.acabamento_por || '')}">✂️ Acabamento${quemAcabamento(i) ? ' · ' + esc(quemAcabamento(i)) : ''}</span>` : '',
+      i.precisa_acabamento ? `<span class="mk mk-amb" title="${esc(i.acabamento_por || '')}">Acabamento${quemAcabamento(i) ? ' · ' + esc(quemAcabamento(i)) : ''}</span>` : '',
       alerta ? `<span class="mk mk-verm">${esc(alerta)}</span>` : ''].filter(Boolean).join(' ');
     const filtros = [pr.p < 4 ? 'prio' : '', pronto ? 'pronto' : '', i.pedido_sem_pagamento ? 'pag' : '', alerta ? 'alerta' : ''].join(' ');
     const busca = normTxt([i.pedido_numero, i.cliente_nome, i.descricao].join(' '));
@@ -149,6 +142,53 @@ function htmlPreImpressao(pre, { criaForn, podeDevolverArte }) {
     <p class="small muted" id="pre-vazio" hidden style="margin:10px 0 0">Nenhum item com esse filtro.</p>
     <div style="margin-top:10px">${blocoExp('ajuda-pre', 'Como funciona', '<p class="small muted" style="margin:0">A lista vem na ordem de prioridade: entrega atrasada, entrega hoje, muito urgente, urgente e entrega amanhã (faixa colorida à esquerda). Clique no item para abrir: lá ficam a arte final, as observações e os campos para enviar para produção. O item só vai para produção com fornecedor, previsão de produção e código do fornecedor; o pedido só muda de etapa quando todos os itens estiverem em produção.</p>', false, 'leve')}</div>`;
 }
+/* ---------- EM PRODUÇÃO (09/12): mesma linha enxuta da pré-impressão; o detalhe abre ao clicar ---------- */
+function linhaProducao(i, despacha) {
+  const atras = !!i.producao_atrasada, pr = prioridadePre(i);
+  const ab = !!(S.cache.prodAberto || {})[i.id];
+  const marcas = [atras ? '<span class="mk mk-verm">Produção atrasada</span>' : '',
+    i.pedido_sem_pagamento ? '<span class="mk mk-amb">Falta pagamento</span>' : '',
+    i.digital && i.digital.digital ? '<span class="mk mk-dig">Digital</span>' : '',
+    i.precisa_acabamento ? '<span class="mk mk-amb">Acabamento</span>' : ''].filter(Boolean).join(' ');
+  const cols = despacha ? 7 : 6;
+  return `<tbody class="pre-grupo">
+    <tr class="pre-linha ${ab ? 'aberta' : ''}" data-abrir="${i.id}" style="--prio:${atras ? 'var(--vermelho)' : pr.cor}" title="Clique para ver os detalhes">
+      ${despacha ? `<td><input type="checkbox" class="sel-item sel-desp" value="${i.id}" aria-label="Selecionar item"></td>` : ''}
+      <td><b>${esc(i.pedido_numero)}</b><div class="small muted cortar">${esc(i.cliente_nome || '')}</div></td>
+      <td><div class="cortar" title="${esc(i.descricao)}"><b>${esc(i.descricao)}</b></div>
+        <div class="small"><span class="muted">${num(i.quantidade)} un</span> <span data-pre-marcas="${i.id}">${marcas}</span></div></td>
+      <td class="small">${i.codigo_producao ? esc(i.codigo_producao) : '<span class="muted">—</span>'}</td>
+      <td class="num small" style="${atras ? 'color:var(--vermelho);font-weight:600' : ''}">${data(i.prazo_producao)}</td>
+      <td class="num small" style="${pr.p <= 1 ? 'color:var(--vermelho);font-weight:600' : ''}">${data(i.data_prevista_entrega)}</td>
+      <td class="dir"><span class="seta">›</span></td>
+    </tr>
+    <tr class="pre-det" ${ab ? '' : 'hidden'}><td colspan="${cols}"><div class="pre-caixa">
+      <div class="pre-info">
+        <div><b>${esc(i.descricao)}</b>${linkArte(i)}</div>
+        <div class="small muted">${num(i.quantidade)} un${i.especificacao ? ' · ' + esc(i.especificacao) : ''}</div>
+        <div style="margin-top:6px">${etqPag(i)}${seloDigital(i.digital)}${seloConferencia(i.conferencia, i.status)}</div>
+        <div data-arq-item="${i.id}" style="margin-top:6px"></div>
+        ${i.observacao ? `<div class="small" style="margin-top:6px"><span class="muted">Obs. interna:</span> ${esc(i.observacao)}</div>` : ''}${infoAcabamento(i)}
+        ${i.lucro ? `<div style="margin-top:6px">${linhaLucro(i.lucro, i.id)}</div>` : ''}
+      </div>
+      <div class="pre-form">
+        <div class="small muted">Em produção há ${i.dias_no_status} ${i.dias_no_status == 1 ? 'dia' : 'dias'}${atras ? ' · <b style="color:var(--vermelho)">previsão de produção vencida</b>' : ''}</div>
+        <div class="small"><a href="#/pedido/${i.pedido_id}">Abrir o pedido ${esc(i.pedido_numero)}</a></div>
+        <div><button class="btn peq" onclick="modalItemProd('${i.id}')">Ajustar</button></div>
+      </div></div></td></tr>
+  </tbody>`;
+}
+// tabelas com linha que abre (Em produção, Expedição): clique na linha mostra o detalhe; o estado fica em S.cache[data-abre]
+function ligarLinhasQueAbrem(el) {
+  el.querySelectorAll('table.tab-abre').forEach(tab => {
+    const abertos = S.cache[tab.dataset.abre] || (S.cache[tab.dataset.abre] = {});
+    tab.addEventListener('click', e => {
+      const tr = e.target.closest('tr[data-abrir]'); if (!tr || e.target.closest('a,button,input,select,label')) return;
+      const det = tr.nextElementSibling; if (!det) return;
+      abertos[tr.dataset.abrir] = det.hidden; det.hidden = !det.hidden; tr.classList.toggle('aberta', !det.hidden);
+    });
+  });
+}
 function detalhePre(i, pr, { criaForn, podeDevolverArte, custo }) {
   const u = i.urgencia || {};
   return `<div class="pre-caixa">
@@ -175,7 +215,7 @@ function detalhePre(i, pr, { criaForn, podeDevolverArte, custo }) {
         ${custo ? `<label class="campo">Custo (R$)<input type="number" step="0.01" min="0" data-c="custo" value="${esc(i.custo ?? '')}"></label>` : ''}
       </div>
       <div class="pre-acab">
-        <label class="check"><input type="checkbox" data-acab-pre ${i.precisa_acabamento ? 'checked' : ''}> ✂️ Falta acabamento depois que chegar do fornecedor</label>
+        <label class="check"><input type="checkbox" data-acab-pre ${i.precisa_acabamento ? 'checked' : ''}> Falta acabamento depois que chegar do fornecedor</label>
         <div class="grade g2" style="gap:10px" data-acab-box-pre ${i.precisa_acabamento ? '' : 'hidden'}>
           <label class="campo">Quem faz<select data-acab-forn>${opcoesAcabamento(i.acabamento_fornecedor_id)}</select></label>
           <label class="campo">Qual acabamento<input type="text" data-acab-tipo maxlength="120" value="${esc(i.acabamento_tipo || (i.acabamento_fornecedor_id ? '' : i.acabamento_por) || '')}" placeholder="Ex.: laminação fosca, dobra e grampo"></label>
@@ -482,41 +522,46 @@ function modalItemProd(id) {
 /* ---------- EXPEDIÇÃO E ENTREGA (19/11: lista no lugar do kanban) ----------
    Uma linha por pedido, com os itens, a forma de entrega, o pagamento e os botões da etapa.
    Regras no banco: "Chegou" em pedido de retirada vai direto para Aguardando retirada; retirada sem pagamento não é entregue. */
+// (09/12) etapas na ordem do caminho, sem "Todos"; "Produção" mostra o que ainda está no fornecedor (só para acompanhar)
 const ETAPAS_EXP = [
-  ['despachado', '🚚 Despachados', 'Saiu do fornecedor e está vindo para o balcão'],
-  ['expedicao', '📦 Expedição', 'No balcão, para sair para entrega'],
-  ['em_transporte', '🚗 Em transporte', 'Saiu para o endereço do cliente'],
-  ['aguardando_retirada', '🏪 Aguardando retirada', 'No balcão, o cliente vem buscar']
+  ['em_producao', 'Produção', 'Ainda no fornecedor'],
+  ['despachado', 'Despachados', 'Saiu do fornecedor e está vindo para o balcão'],
+  ['expedicao', 'Expedição', 'No balcão, para sair para entrega'],
+  ['em_transporte', 'Em transporte', 'Saiu para o endereço do cliente'],
+  ['aguardando_retirada', 'Aguardando retirada', 'No balcão, o cliente vem buscar']
 ];
 rota('expedicao', async (_p, el) => {
   definirTopoEm(el, 'Expedição e entrega', `<button class="btn" onclick="recarregar()">Atualizar</button>`);
-  const r = await api('listar_itens', { status: ETAPAS_EXP.map(e => e[0]) });
-  vistaDoEl(el).dados = r.itens;
+  const [r, rp] = await Promise.all([api('listar_itens', { status: ETAPAS_EXP.slice(1).map(e => e[0]) }),
+    api('listar_itens', { status: ['em_producao'] }, true).catch(() => ({ itens: [] }))]);
+  const itens = [...(rp.itens || []), ...r.itens];
+  vistaDoEl(el).dados = itens;
   const peds = {};
-  r.itens.forEach(i => (peds[i.pedido_id] ||= { id: i.pedido_id, numero: i.pedido_numero, cliente: i.cliente_nome, obs: i.cliente_obs,
+  itens.forEach(i => (peds[i.pedido_id] ||= { id: i.pedido_id, numero: i.pedido_numero, cliente: i.cliente_nome, obs: i.cliente_obs,
     forma: i.forma_entrega, entrega: i.data_prevista_entrega, fin: i, itens: [] }).itens.push(i));
   const todos = Object.values(peds).sort((a, b) => String(a.entrega || '9999').localeCompare(String(b.entrega || '9999'))
     || String(a.numero).localeCompare(String(b.numero), 'pt', { numeric: true }));
   const qtd = k => todos.filter(p => p.itens.some(i => i.status === k)).length;
-  const filtro = S.cache.expFiltro || '';
+  const filtro = ETAPAS_EXP.some(e => e[0] === S.cache.expFiltro) ? S.cache.expFiltro : 'despachado';
   el.innerHTML = `<div class="linha-form filtros" style="margin-bottom:12px;align-items:center">
       <div class="chips" style="flex:3">
-        <button class="chip ${!filtro ? 'ativo' : ''}" data-exp-f="">Todos (${todos.length})</button>
         ${ETAPAS_EXP.map(([k, t, d]) => `<button class="chip ${filtro === k ? 'ativo' : ''}" data-exp-f="${k}" title="${esc(d)}">${t} (${qtd(k)})</button>`).join('')}
       </div>
-      <label class="campo" style="max-width:240px;margin:0"><input type="search" id="exp-busca" placeholder="Buscar nº ou cliente" value="${esc(S.cache.expBusca || '')}" aria-label="Buscar pedido"></label>
+      <label class="campo" style="max-width:240px;margin:0"><input type="search" id="exp-busca" placeholder="Buscar nº ou cliente (todas as etapas)" value="${esc(S.cache.expBusca || '')}" aria-label="Buscar pedido"></label>
     </div>
     <div class="painel" id="exp-lista"></div>`;
   const desenhar = () => {
     const busca = (S.cache.expBusca || '').trim().toLowerCase();
-    const lista = todos.filter(p => (!filtro || p.itens.some(i => i.status === filtro))
-      && (!busca || String(p.numero).toLowerCase().includes(busca) || String(p.cliente || '').toLowerCase().includes(busca)));
+    // com busca, procura em todas as etapas; sem busca, só na etapa escolhida
+    const lista = todos.filter(p => busca ? String(p.numero).toLowerCase().includes(busca) || String(p.cliente || '').toLowerCase().includes(busca)
+      : p.itens.some(i => i.status === filtro));
     const lim = limLista('exp');
     const box = $('#exp-lista', el);
-    box.innerHTML = lista.length ? `<div class="tabela-wrap"><table class="tab-exp"><thead><tr><th>Pedido</th><th>Itens</th><th>Entrega</th><th>Pagamento</th><th></th></tr></thead><tbody>
-      ${lista.slice(0, lim).map(linhaExpedicao).join('')}</tbody></table></div>${rodapeLista('exp', Math.min(lim, lista.length), lista.length, 'pedidos')}`
-      : `<div class="vazio">${busca || filtro ? 'Nenhum pedido com esse filtro.' : 'Nada na expedição agora.'}</div>`;
+    box.innerHTML = lista.length ? `<div class="tabela-wrap"><table class="tab-pre tab-exp tab-abre" data-abre="expAberto"><thead><tr><th>Pedido</th><th>Itens</th><th>Entrega</th><th>Pagamento</th><th></th><th></th></tr></thead>
+      ${lista.slice(0, lim).map(linhaExpedicao).join('')}</table></div>${rodapeLista('exp', Math.min(lim, lista.length), lista.length, 'pedidos')}`
+      : `<div class="vazio">${busca ? 'Nenhum pedido com essa busca.' : 'Nenhum pedido nesta etapa.'}</div>`;
     ligarMais(box, 'exp', desenhar);
+    ligarLinhasQueAbrem(box);
   };
   $$('[data-exp-f]', el).forEach(b => b.onclick = () => { S.cache.expFiltro = b.dataset.expF; zerarLista('exp'); recarregar(); });
   let tBusca = null;
@@ -554,15 +599,30 @@ function linhaExpedicao(p) {
       bt.push(`<button class="btn link peq" onclick="retirouSemPagar('${p.id}')" title="O cliente levou sem pagar tudo, com autorização">Retirou sem pagar</button>`);
     } else bt.push(`<button class="btn prim peq" onclick="moverItensPedido('${ids(ret)}','entregue')">Entregue${qt(ret, total)}</button>`);
   }
-  return `<tr>
-    <td><a href="#/pedido/${esc(p.id)}"><b>#${esc(p.numero)}</b></a><div class="small muted">${esc(p.cliente || '')}</div>
-      ${p.obs ? `<div class="alerta small" style="margin-top:4px;padding:4px 8px">${esc(p.obs)}</div>` : ''}</td>
-    <td>${p.itens.map(i => `<div class="exp-it">${badgeItem(i.status)} <span>${esc(i.descricao)} <span class="muted small">· ${num(i.quantidade)} un</span>${linkArte(i)}</span>
-      ${acabPendente(i) && i.status === 'despachado' ? `<div class="small">${badge('Precisa de acabamento', 'b-azul')} ${esc(i.acabamento_por || '')}</div>` : ''}</div>`).join('')}</td>
-    <td>${badge(p.forma === 'entrega' ? 'Entrega' : 'Retirada', p.forma === 'entrega' ? 'b-azul' : 'b-cinza')}<div class="small muted" style="margin-top:4px">${p.entrega ? 'Prevista ' + esc(data(p.entrega)) : ''}</div></td>
+  // (09/12) linha enxuta: o resumo dos itens à vista; itens, observação do cliente e acabamento abrem ao clicar
+  const porSt = {}; p.itens.forEach(i => { porSt[i.status] = (porSt[i.status] || 0) + 1; });
+  const resumoSt = Object.entries(porSt).map(([s, n]) => `${n} ${esc(nomeStatusItem(s).toLowerCase())}`).join(' · ');
+  const venc = p.entrega && p.entrega < hoje();
+  const ab = !!(S.cache.expAberto || {})[p.id];
+  const acab = p.itens.some(i => acabPendente(i) && i.status === 'despachado');
+  return `<tbody class="pre-grupo">
+  <tr class="pre-linha ${ab ? 'aberta' : ''}" data-abrir="${esc(p.id)}" style="--prio:${venc ? 'var(--vermelho)' : 'transparent'}" title="Clique para ver os itens">
+    <td><a href="#/pedido/${esc(p.id)}"><b>${esc(p.numero)}</b></a><div class="small muted cortar">${esc(p.cliente || '')}</div></td>
+    <td><div class="cortar"><b>${esc(p.itens[0].descricao)}</b>${total > 1 ? ` <span class="muted small">+${total - 1}</span>` : ''}</div>
+      <div class="small muted">${resumoSt}${acab ? ' · <span class="mk mk-amb">Acabamento</span>' : ''}${p.obs ? ' · <span class="mk mk-cinza" title="Tem observação do cliente">Obs.</span>' : ''}</div></td>
+    <td class="small">${p.forma === 'entrega' ? 'Entrega' : 'Retirada'}<div class="${venc ? '' : 'muted'}" style="${venc ? 'color:var(--vermelho);font-weight:600' : ''}">${p.entrega ? esc(data(p.entrega)) : ''}</div></td>
     <td>${pagamentoExp(p.fin)}</td>
-    <td class="dir"><div class="exp-acoes">${bt.join('') || '<span class="muted small">—</span>'}</div></td>
-  </tr>`;
+    <td class="dir"><div class="exp-acoes">${bt.join('')}</div></td>
+    <td class="dir"><span class="seta">›</span></td>
+  </tr>
+  <tr class="pre-det" ${ab ? '' : 'hidden'}><td colspan="6"><div class="pre-caixa" style="grid-template-columns:1fr">
+    ${p.obs ? `<div class="small"><span class="muted">Observação do cliente:</span> ${esc(p.obs)}</div>` : ''}
+    <div>${p.itens.map(i => `<div class="exp-it">${badgeItem(i.status)} <span>${esc(i.descricao)} <span class="muted small">· ${num(i.quantidade)} un</span>${linkArte(i)}</span>
+      ${i.status === 'em_producao' && i.prazo_producao ? `<span class="small ${i.producao_atrasada ? '' : 'muted'}" style="${i.producao_atrasada ? 'color:var(--vermelho)' : ''}">· previsão de produção ${data(i.prazo_producao)}</span>` : ''}
+      ${acabPendente(i) && i.status === 'despachado' ? `<div class="small">${badge('Precisa de acabamento', 'b-azul')} ${esc(i.acabamento_por || '')}</div>` : ''}</div>`).join('')}</div>
+    <div class="small"><a href="#/pedido/${esc(p.id)}">Abrir o pedido ${esc(p.numero)}</a></div>
+  </div></td></tr>
+  </tbody>`;
 }
 // pagamento na retirada: uma ou mais formas (Maquininha, Pix, Dinheiro); pode ser menos do que falta (o pedido continua travado).
 // O banco confere tudo e deixa cada parte "a conferir" para o financeiro.

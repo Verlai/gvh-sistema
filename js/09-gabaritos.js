@@ -26,7 +26,7 @@ function textoUrgencia(u) {
 function seloDigital(dg) {
   if (!dg || !dg.digital) return '';
   const tit = dg.manual === true ? `Marcado pelo vendedor${dg.manual_por_nome ? ' (' + dg.manual_por_nome + ')' : ''}` : (dg.motivo || 'Pela regra do sistema');
-  return ` <span class="badge b-digital" title="${esc('Impressão digital · ' + tit)}">Digital${dg.manual === true ? ' ✋' : ''}</span>`;
+  return ` <span class="badge b-digital" title="${esc('Impressão digital · ' + tit)}">Digital${dg.manual === true ? ' (manual)' : ''}</span>`;
 }
 // AR3b: selo da conferência do arquivo para impressão (clicar abre o detalhe)
 function seloConferencia(c, itemStatus) {
@@ -92,7 +92,7 @@ function badgeUrgencia(u, sempre) {
   const cls = u.nivel === 'muito_urgente' ? 'b-vermelho' : u.nivel === 'urgente' ? 'b-ambar' : 'b-cinza';
   const txt = (URG_NOME[u.nivel] || u.nivel) + (u.nivel === 'normal' ? '' : ' · produção') + (u.definitiva ? '' : ' (provável)');
   const tit = textoUrgencia(u) + (u.manual ? ` · Marcado à mão por ${u.manual_por_nome || '—'}: ${u.manual_motivo || ''}` : '');
-  return `<span class="badge ${cls}" title="${esc(tit)}">${esc(txt)}${u.manual ? ' ✋' : ''}</span>${badgeEntregaQuando(u)}${seloDigital(u.digital)}${prazo}`;
+  return `<span class="badge ${cls}" title="${esc(tit)}">${esc(txt)}${u.manual ? ' (manual)' : ''}</span>${badgeEntregaQuando(u)}${seloDigital(u.digital)}${prazo}`;
 }
 // "Entrega hoje / amanhã / atrasada" pela previsão para o cliente (dias corridos)
 function badgeEntregaQuando(u) {
@@ -120,7 +120,7 @@ function htmlGabaritoItem(itemId, grupoId, u, podeEscolher) {
       : ' <span class="muted">· aguardando confirmação</span>'}</div>`;
   } else if (u && u.gabarito_escolhido_id) {
     atual = `<b>${esc(u.gabarito_escolhido_nome)}</b>${u.gabarito_escolhido_so_item ? ' <span class="muted">(só deste item)</span>' : ''}${u.gabarito_escolhido_cliente ? ' <span class="muted">(do cliente)</span>' : ''}
-      <span class="muted" title="Escolhido à mão${u.gabarito_escolhido_em ? ' em ' + dataHora(u.gabarito_escolhido_em) : ''}"> · ✋ ${esc(u.gabarito_escolhido_por_nome || '')}</span>
+      <span class="muted" title="Escolhido à mão${u.gabarito_escolhido_em ? ' em ' + dataHora(u.gabarito_escolhido_em) : ''}"> · escolhido por ${esc(u.gabarito_escolhido_por_nome || '')}</span>
       ${u.gabarito_escolhido_pendente ? badge('sem medidas', 'b-ambar') : ''}${abrir(u.gabarito_escolhido_url)}`;
   } else if (u && u.gabarito_sugerido_id) {
     atual = `<span class="muted">Sugerido pelo sistema:</span> <b>${esc(u.gabarito_sugerido_nome)}</b>${abrir(u.gabarito_sugerido_url)}`;
@@ -549,7 +549,7 @@ function janelaDriveGabarito({ modo = 'arquivo', pastaInicial = null, nomeSugeri
       try {
         const r = pre || await api('gabarito_drive', { op: 'pastas', pasta_id: atual().id }, true);
         const l = r.pastas || [];
-        box.innerHTML = l.length ? l.map(p => `<button type="button" class="gd-pasta" data-id="${esc(p.id)}" data-nome="${esc(p.name)}">📁 ${esc(p.name)}</button>`).join('')
+        box.innerHTML = l.length ? l.map(p => `<button type="button" class="gd-pasta" data-id="${esc(p.id)}" data-nome="${esc(p.name)}">${esc(p.name)}</button>`).join('')
           : '<span class="muted small">Nenhuma subpasta aqui. O arquivo fica nesta pasta, ou crie uma pasta nova.</span>';
         box.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { caminho.push({ id: b.dataset.id, nome: b.dataset.nome }); abrir(); });
       } catch (e) { box.innerHTML = `<span class="small" style="color:var(--vermelho)">${esc(e.message)}</span>`; }

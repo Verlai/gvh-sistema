@@ -416,3 +416,38 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .g5{grid-template-columns:repeat(5,minmax(0,1fr))}
 @media (max-width:1100px){ .g5{grid-template-columns:repeat(3,minmax(0,1fr))} }
 @media (max-width:560px){ .g5{grid-template-columns:1fr} }
+
+/* ===== (09/12) Visual mais sóbrio e telas enxutas ===== */
+/* selos: cantos retos, sem a bolinha, um pouco menores */
+.badge{border-radius:4px;padding:2px 8px;font-size:11.5px}
+.badge::before{display:none}
+.proximo{border-radius:4px;padding:3px 10px;font-size:12px}
+.chip{border-radius:6px}
+.tag-pessoa{border-radius:4px}
+.material-arte{border-radius:var(--raio)}
+/* status do item na própria linha (tela do pedido) */
+.sel-status-item{font-size:12.5px;padding:4px 8px;border:1px solid var(--linha);border-radius:var(--raio-s);background:#fff;max-width:200px}
+/* bloco Artes do pedido: menor e mais enxuto */
+.cab-artes{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.cab-des{display:inline-flex;gap:6px;align-items:center}
+.cab-des select{font-size:13px;padding:4px 8px;border:1px solid var(--linha);border-radius:var(--raio-s);background:#fff;min-width:170px}
+.tit-material{font-size:16px;font-weight:700;margin:0}
+.material-arte.compacto{padding:10px 14px}
+.material-arte.compacto + .material-arte{margin-top:8px}
+.material-arte.compacto .tit-material{font-size:14px}
+.material-arte.compacto .passos{margin:8px 0 2px}
+.material-arte.compacto .proximo-passo{padding:8px 12px;margin:8px 0 2px}
+.material-arte.compacto .proximo-passo .o-que{font-weight:500;font-size:13px;margin-bottom:6px}
+.arq-pedido{margin-top:10px;border-top:1px solid var(--linha-2);padding-top:6px}
+.arq-pedido:empty{display:none}
+/* lista da tela Arte em colunas */
+.lista-artes .linha-arte{grid-template-columns:minmax(0,2.4fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr);align-items:start}
+.lista-artes .linha-arte.sem-des{grid-template-columns:minmax(0,2.4fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.1fr)}
+.lista-artes .cab-lista{font-size:12px;font-weight:500;color:var(--texto-2);padding-top:10px;padding-bottom:8px;border-bottom:1px solid var(--linha)}
+.lista-artes .cab-lista:hover{background:none}
+.lista-artes .cortar{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:760px){ .lista-artes .cab-lista{display:none} .lista-artes .linha-arte,.lista-artes .linha-arte.sem-des{grid-template-columns:1fr;gap:4px} }
+/* Em produção e Expedição: mesma linha que abre da pré-impressão */
+.tab-abre tr.pre-linha{cursor:pointer}
+.tab-exp td{vertical-align:middle}
+.tab-exp tr.pre-det td{vertical-align:top}

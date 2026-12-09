@@ -55,7 +55,7 @@ function ligarCatLinhas(raiz) {
 
 /* acabamento do item */
 
-const infoAcabamento = i => !i.precisa_acabamento ? '' : `<div class="small" style="margin-top:4px">${badge(i.acabamento_iniciado_em ? 'Em acabamento' : '✂️ Precisa de acabamento', i.acabamento_iniciado_em ? 'b-ambar' : 'b-azul')} ${esc(i.acabamento_por || '')}</div>`;
+const infoAcabamento = i => !i.precisa_acabamento ? '' : `<div class="small" style="margin-top:4px">${badge(i.acabamento_iniciado_em ? 'Em acabamento' : 'Precisa de acabamento', i.acabamento_iniciado_em ? 'b-ambar' : 'b-azul')} ${esc(i.acabamento_por || '')}</div>`;
 // (23/11) quem vê fornecedor escolhe quem faz o acabamento (fornecedor ou interno) e qual é; os demais escrevem em texto livre
 const quemAcabamento = i => i.acabamento_fornecedor_nome || (i.acabamento_tipo ? 'Interno' : '');
 function opcoesAcabamento(sel) {
@@ -114,7 +114,7 @@ function modalItem(itemId) {
         <label class="campo" style="grid-column:span 2">Link da prova / aprovação<input type="text" name="arte_url" value="${esc(i.arte_url || '')}"></label>
         <label class="campo" style="grid-column:1/-1">Link da arte no Drive<input type="text" name="arte_drive_url" value="${esc(i.arte_drive_url || '')}"></label>` : ''}
       <label class="campo" style="grid-column:1/-1">Observação do item <span class="muted">(interna — não vai para o cliente)</span><input type="text" name="observacao" value="${esc(i.observacao || '')}"></label>
-      ${arte && itemId ? `<div class="small muted" style="grid-column:1/-1">Arquivos de arte (material do cliente e arte final) são enviados no bloco <b>Arquivos de arte</b> do pedido.</div>` : ''}
+      ${arte && itemId ? `<div class="small muted" style="grid-column:1/-1">Arquivos de arte (material do cliente e arte final) são enviados em <b>Artes › Arquivos do pedido</b>.</div>` : ''}
     </form>`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>${itemId ? 'Salvar item' : 'Adicionar item'}</button>`,
     aoAbrir: el => {

@@ -57,7 +57,7 @@ function irPedidos(etapa) { zerarLista('pedidos'); S.cache.filtroPedidos = { ...
 
 /* ---------- LISTA DE PEDIDOS ---------- */
 rota('pedidos', async (_p, el) => {
-  definirTopoEm(el, 'Pedidos', `${pode('cria_pedidos') ? '<a class="btn prim" href="#/novo">Novo pedido</a>' : ''}<button class="btn" onclick="recarregar()">Atualizar</button>`);
+  definirTopoEm(el, 'Pedidos', `${pode('cria_pedidos') ? '<a class="btn prim" href="#/novo">Novo pedido</a>' : ''}${pode('cria_pedidos') || pode('cadastra_clientes') ? '<button class="btn" onclick="copiarLinkCadastro()" title="Copia o link para o cliente fazer o próprio cadastro">Link do cadastro</button>' : ''}<button class="btn" onclick="recarregar()">Atualizar</button>`);
   const f = S.cache.filtroPedidos || (S.cache.filtroPedidos = { etapa: '', busca: '', fin: '', vendedor: '', finalizados: false });
   el.innerHTML = `
     <div class="painel filtros">
@@ -172,19 +172,19 @@ rota('pedido', async (id, el) => {
           <button class="btn prim peq" onclick="enviarPreImpressao('${pr.map(i => i.id).join(',')}')">${pr.length > 1 ? `Enviar os ${pr.length} para pré-impressão` : 'Enviar para pré-impressão'}</button></div>`; })()}
 
       <div class="tabela-wrap"><table>
-        <thead><tr><th style="width:28px"><input type="checkbox" id="sel-todos" aria-label="Selecionar todos"></th>
+        <thead><tr><th class="dir" style="width:64px">Qtd</th>
           <th>Item</th><th>Status</th><th>Produção</th><th>Arte</th>
           ${pode('ve_valores') ? '<th class="dir">Valor</th>' : ''}${pode('ve_custo') ? '<th class="dir">Custo</th>' : ''}<th></th></tr></thead>
         <tbody>${p.itens.map(i => `
           <tr>
-            <td><input type="checkbox" class="sel-item" value="${i.id}" ${i.status === 'cancelado' ? 'disabled' : ''} aria-label="Selecionar item"></td>
-            <td><b>${esc(i.descricao)}</b>${linkArte(i)}<div class="small muted">${num(i.quantidade)} un${i.especificacao ? ' · ' + esc(i.especificacao) : ''}${i.categoria_nome ? ' · <span title="' + esc(i.categoria_nome) + '">' + esc(catCurta(i.categoria_nome)) + '</span>' : ''}</div>
+            <td class="dir num"><b>${num(i.quantidade)}</b></td>
+            <td><b>${esc(i.descricao)}</b>${linkArte(i)}<div class="small muted">${[i.especificacao ? esc(i.especificacao) : '', i.categoria_nome ? '<span title="' + esc(i.categoria_nome) + '">' + esc(catCurta(i.categoria_nome)) + '</span>' : ''].filter(Boolean).join(' · ')}</div>
                 ${i.observacao ? `<div class="small" style="margin-top:4px"><span class="muted">Obs. interna:</span> ${esc(i.observacao)}</div>` : ''}${infoAcabamento(i)}
                 ${i.status === 'cancelado' && i.cancel_motivo ? `<div class="small" style="margin-top:4px;color:var(--vermelho)">Cancelado: ${esc(i.cancel_motivo)}</div>` : ''}
                 ${i.cancel_solicitado_em && i.status !== 'cancelado' ? `<div class="alerta small" style="margin-top:6px;padding:6px 10px"><b>Pedido de cancelamento</b> por ${esc(i.cancel_solicitado_por_nome || '')}: ${esc(i.cancel_motivo || '')}
                   ${p.confirma_producao ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn peq perigo" onclick="decidirCancelItem('${i.id}',true)">Confirmar cancelamento</button><button class="btn peq" onclick="decidirCancelItem('${i.id}',false)">Recusar</button></div>` : '<div class="muted">Aguardando a confirmação da pré-impressão.</div>'}</div>` : ''}
                 ${i.troca_arte_pendente ? `<div style="margin-top:4px">${badge('Troca de arte aguardando a pré-impressão', 'b-ambar')}</div>` : ''}</td>
-            <td>${badgeItem(i.status)}<div class="small muted" style="margin-top:4px">há ${i.dias_no_status} ${i.dias_no_status == 1 ? 'dia' : 'dias'}</div>
+            <td>${seletorStatusItem(i, podeMover, cancelado)}<div class="small muted" style="margin-top:4px">há ${i.dias_no_status} ${i.dias_no_status == 1 ? 'dia' : 'dias'}</div>
                 ${i.urgencia && i.urgencia.conferencia && i.status !== 'cancelado' ? `<div style="margin-top:4px">${seloConferencia(i.urgencia.conferencia, i.status)}</div>` : ''}
                 ${i.urgencia && i.status !== 'cancelado' && ordemStatus(i.status) < 8 ? `<div style="margin-top:4px">${badgeUrgencia(i.urgencia)}
                   ${p.pode_urgencia && !cancelado ? `<button class="btn link peq" onclick="modalUrgenciaItem('${i.id}')">${urgenteProducao(i.urgencia) ? 'Urgência' : 'Subir urgência'}</button>
@@ -201,14 +201,6 @@ rota('pedido', async (id, el) => {
               ${podeCancelarItem(p, i) ? `<button class="btn peq perigo" onclick="modalCancelarItem('${i.id}')">Cancelar item</button>` : ''}
               ${i.status === 'cancelado' && p.status !== 'cancelado' && (pode('cria_pedidos') || p.confirma_producao) ? `<button class="btn peq" onclick="excluirItemCancelado('${i.id}')">Excluir</button>` : ''}</td>
           </tr>`).join('')}</tbody></table></div>
-      ${!cancelado && podeMover.length ? `
-      <div class="barra-acao">
-        <span id="sel-cont">Nenhum item selecionado</span>
-        <select id="novo-status" aria-label="Novo status"><option value="">Mover para…</option>
-          ${podeMover.filter(s => s !== 'cancelado').map(s => `<option value="${s}">${esc(nomeStatusItem(s))}</option>`).join('')}
-        </select>
-        <button class="btn prim" onclick="moverSelecionados()">Mover itens</button>
-      </div>` : ''}
       ${pode('ve_valores') ? `<div class="totais">
         <span class="muted">Itens ${brl(p.valor_itens)}${Number(p.desconto) ? ` · ${rotDesconto(p)} ${brl(p.desconto)}` : ''}${Number(p.desconto_pix_valor) ? ` · Pix à vista (${PIX_PCT}%) ${brl(p.desconto_pix_valor)}` : ''}${Number(p.frete) ? ` · Frete ${brl(p.frete)}` : ''}</span>
         <b class="num">${brl(p.valor_total)}</b>
@@ -217,9 +209,10 @@ rota('pedido', async (id, el) => {
       </div>` : ''}
     </div>
 
-    <div class="painel" data-artes-pedido><div class="painel-cab"><h2>Artes</h2></div><p class="small muted" style="margin:0">Carregando artes…</p></div>
-
-    <div class="painel" id="arquivos-pedido"><div class="painel-cab"><h2>Arquivos de arte</h2></div><p class="small muted" style="margin:0">Carregando arquivos…</p></div>
+    <div class="painel">
+      <div data-artes-pedido><div class="painel-cab"><h2>Artes</h2></div><p class="small muted" style="margin:0">Carregando artes…</p></div>
+      <div id="arquivos-pedido" class="arq-pedido"></div>
+    </div>
 
     ${pode('ve_financeiro') ? `
     <div class="painel">
@@ -252,9 +245,7 @@ rota('pedido', async (id, el) => {
       </div>
     </div>`;
 
-  const atualizarSel = () => { const n = $$('.sel-item:checked').length; if ($('#sel-cont')) $('#sel-cont').textContent = n ? `${n} ${n > 1 ? 'itens selecionados' : 'item selecionado'}` : 'Nenhum item selecionado'; };
-  $$('.sel-item').forEach(c => c.onchange = atualizarSel);
-  $('#sel-todos').onchange = e => { $$('.sel-item:not(:disabled)').forEach(c => c.checked = e.target.checked); atualizarSel(); };
+  $$('[data-status-item]', el).forEach(sel => sel.onchange = () => moverItem(sel));
   $('#form-obs').onsubmit = async e => { e.preventDefault(); await api('adicionar_observacao', { pedido_id: p.id, texto: e.target.texto.value }); toast('Observação adicionada.'); recarregar(); };
   preencherArtesPedido(el, p);
   carregarArquivosPedido(p, el);
@@ -271,7 +262,7 @@ async function carregarArquivosPedido(p, el) {
   const docs = el.querySelector('#docs-financeiro');
   let r;
   try { r = await api('listar_arquivos', { pedido_id: p.id }, true); }
-  catch (e) { alvo.innerHTML = `<div class="painel-cab"><h2>Arquivos de arte</h2></div><p class="small" style="color:var(--vermelho);margin:0">Não foi possível carregar os arquivos: ${esc(e.message)}</p>`; return; }
+  catch (e) { alvo.innerHTML = `<p class="small" style="color:var(--vermelho);margin:0">Não foi possível carregar os arquivos: ${esc(e.message)}</p>`; return; }
   if (!alvo.isConnected) return;
   const pe = r.pode_enviar || {};
   const todos = r.arquivos || [];
@@ -302,15 +293,19 @@ async function carregarArquivosPedido(p, el) {
     const troca = g.lista.some(a => a.troca_pendente);
     return `<b>${esc(g.titulo)}</b> <span class="small muted">· ${cont}</span>${troca ? ` ${badge('Troca pendente', 'b-ambar')}` : ''}`;
   };
-  alvo.innerHTML = `<div class="painel-cab"><h2>Arquivos de arte</h2>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        ${r.pasta_url ? `<a class="btn" href="${esc(r.pasta_url)}" target="_blank" rel="noopener">Pasta no Drive</a>` : ''}
-        ${pe.producao && (p.itens || []).length ? `<button class="btn" data-trazer-arte>Trazer arte de outro pedido</button>` : ''}
-        ${tiposArte.length ? `<button class="btn" data-enviar-arq>Enviar arquivo</button>` : ''}</div></div>
-    ${grupos.length ? `<div class="lista-exp">${grupos.map(g => blocoExp('arq-' + p.id + '-' + g.chave, resumoGrupo(g),
+  // (09/12) o bloco "Arquivos de arte" saiu: os arquivos ficam no fim do bloco Artes, numa linha recolhida
+  // (abre sozinha quando há troca de arte para decidir)
+  const troca = arqs.some(a => a.troca_pendente);
+  const botoes = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+        ${r.pasta_url ? `<a class="btn peq" href="${esc(r.pasta_url)}" target="_blank" rel="noopener">Pasta no Drive</a>` : ''}
+        ${pe.producao && (p.itens || []).length ? `<button class="btn peq" data-trazer-arte>Trazer arte de outro pedido</button>` : ''}
+        ${tiposArte.length ? `<button class="btn peq" data-enviar-arq>Enviar arquivo</button>` : ''}</div>`;
+  const lista = grupos.length ? `<div class="lista-exp">${grupos.map(g => blocoExp('arq-' + p.id + '-' + g.chave, resumoGrupo(g),
       `<div class="tabela-wrap"><table><thead><tr><th style="width:190px">Tipo</th><th>Arquivo</th><th style="width:170px">Enviado por</th><th style="width:150px"></th></tr></thead>
       <tbody>${g.lista.map(a => linhaArq(a)).join('')}</tbody></table></div>`, grupos.length === 1)).join('')}</div>`
-      : `<p class="small muted" style="margin:0">Nenhum arquivo de arte ainda. A pasta do pedido no Drive é criada sozinha quando o primeiro arquivo for enviado.</p>`}`;
+      : `<p class="small muted" style="margin:0">Nenhum arquivo ainda. A pasta do pedido no Drive é criada sozinha no primeiro envio.</p>`;
+  alvo.innerHTML = blocoExp('arqs-' + p.id, `Arquivos do pedido <span class="small muted">· ${arqs.length}</span>${troca ? ' ' + badge('Troca pendente', 'b-ambar') : ''}`,
+    botoes + lista, troca, 'leve');
 
   // documentos do bloco Financeiro: orçamento aprovado (automático), comprovantes e notas fiscais guardados no Drive
   if (docs) {
@@ -525,13 +520,20 @@ function descHistorico(h) {
   return esc(h.descricao);
 }
 
-async function moverSelecionados() {
-  const itens = $$('.sel-item:checked').map(c => c.value);
-  if (!itens.length) return toast('Selecione os itens que deseja mover.', true);
-  const status = $('#novo-status').value;
-  if (!status) return toast('Escolha para qual status mover.', true);
-  await api('mudar_status_itens', { itens, status });
-  toast('Itens atualizados.'); recarregar();
+// Status de cada item: a lista fica na própria linha (sem marcar caixinha). O banco confere a permissão e a regra de cada troca.
+function seletorStatusItem(i, podeMover, cancelado) {
+  const ops = podeMover.filter(s => s !== 'cancelado' && s !== i.status);
+  if (cancelado || i.status === 'cancelado' || !ops.length) return badgeItem(i.status);
+  return `<select class="sel-status-item" data-status-item="${esc(i.id)}" data-atual="${esc(i.status)}" aria-label="Status do item ${esc(i.descricao)}">
+    <option value="${esc(i.status)}" selected>${esc(nomeStatusItem(i.status))}</option>
+    ${ops.map(s => `<option value="${esc(s)}">${esc(nomeStatusItem(s))}</option>`).join('')}</select>`;
+}
+async function moverItem(sel) {
+  const status = sel.value; if (status === sel.dataset.atual) return;
+  sel.disabled = true;
+  try { await api('mudar_status_itens', { itens: [sel.dataset.statusItem], status }); toast(`Item movido para ${nomeStatusItem(status)}.`); }
+  catch { sel.value = sel.dataset.atual; sel.disabled = false; return; }
+  recarregar();
 }
 
 /* C2b: valor já pago de pedido/item cancelado → crédito do cliente ou devolução (o banco confere e grava) */
@@ -703,7 +705,7 @@ async function copiarArtesRepetidas(pedidoId, numeroOrigem, origens) {
     ${msg ? `<p style="margin:0 0 10px">${esc(msg)}</p>` : ''}
     ${semArte.length ? `<p style="margin:0 0 6px"><b>Sem arte final no pedido ${esc(numeroOrigem)}</b> (a arte segue com o designer):</p><ul style="margin:0 0 10px">${semArte.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     ${erros.length ? `<p style="margin:0 0 6px;color:var(--vermelho)"><b>Não foi possível copiar:</b></p><ul style="margin:0 0 10px">${erros.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
-      <p class="small muted" style="margin:0">Use "Trazer arte de outro pedido" no bloco Arquivos de arte para tentar de novo.</p>` : ''}`,
+      <p class="small muted" style="margin:0">Use "Trazer arte de outro pedido" em Artes › Arquivos do pedido para tentar de novo.</p>` : ''}`,
     rodape: '<button class="btn prim" data-v>Entendi</button>' });
   m.el.querySelector('[data-v]').onclick = m.fechar;
 }

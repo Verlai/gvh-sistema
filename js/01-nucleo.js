@@ -149,7 +149,7 @@ function confirmar(texto, rotulo = 'Confirmar', perigo = false, { html = false }
 
 /* ---------- "🖼 Ver arte": prova aprovada do item, de "Em produção" em diante (qualquer perfil) ---------- */
 // o banco diz se o item tem arte (tem_arte) e devolve o arquivo; o ID do Drive nunca sai do navegador
-const linkArte = i => i && i.tem_arte ? ` <a href="#" class="link-arte" data-ver-arte="${esc(i.id)}" title="Ver a arte aprovada">🖼 Ver arte</a>` : '';
+const linkArte = i => i && i.tem_arte ? ` <a href="#" class="link-arte" data-ver-arte="${esc(i.id)}" title="Ver a arte aprovada">Ver arte</a>` : '';
 document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('[data-ver-arte]'); if (!a) return;
   e.preventDefault(); e.stopPropagation(); verArteItem(a.dataset.verArte);
@@ -485,10 +485,10 @@ function iniciarAtualizacaoAutomatica() {
    + anotações da produção, com responsável. Os outros: só anotações pessoais. Regras e permissão ficam no banco. */
 // etiqueta curta de cada tipo de alerta (mesmos números do e-mail; 10 = site não lido) e a ordem de urgência
 const TAREFA_TIPOS = {
-  0: ['🔎 Código não achado', 'vermelho'], 1: ['🧾 Recusado/cancelado', 'vermelho'], 2: ['🚨 Prazo do cliente', 'vermelho'],
-  10: ['⚠️ Site não lido', 'vermelho'], 3: ['⏱️ Prazo não bate', 'ambar'], 4: ['🔄 Prazo mudou', 'ambar'],
-  5: ['📞 Cobrar fornecedor', 'ambar'], 8: ['📱 Confirmar', 'azul'], 6: ['📦 Pronto', 'verde'],
-  11: ['🚚 Buscar', 'verde'], 12: ['🏪 Chegam no balcão', 'azul'], 13: ['✂️ Acabamento', 'ambar'],
+  0: ['Código não achado', 'vermelho'], 1: ['Recusado/cancelado', 'vermelho'], 2: ['Prazo do cliente', 'vermelho'],
+  10: ['Site não lido', 'vermelho'], 3: ['Prazo não bate', 'ambar'], 4: ['Prazo mudou', 'ambar'],
+  5: ['Cobrar fornecedor', 'ambar'], 8: ['Confirmar', 'azul'], 6: ['Pronto', 'verde'],
+  11: ['Buscar', 'verde'], 12: ['Chegam no balcão', 'azul'], 13: ['Acabamento', 'ambar'],
 };
 const TAREFA_PRIO = { 0: 0, 1: 1, 2: 2, 10: 3, 3: 4, 4: 5, 5: 6, 8: 7, 11: 8, 12: 9, 13: 10, 6: 11 };
 const prioTarefa = t => t.tipo === 'producao' ? (TAREFA_PRIO[t.k] ?? 9) : 10;
@@ -574,7 +574,7 @@ function desenharTarefas() {
   const blocos = [];
   // 📌 fixadas: no topo, fora do grupo do tipo delas
   const fixadas = visiveis.filter(t => t.fixada);
-  if (fixadas.length) blocos.push(`<div class="tf-card tf-fixadas"><div class="tf-card-cab"><span class="tf-ped">📌 Fixadas</span><span class="muted">${fixadas.length}</span></div>${fixadas.map(t => linhaTarefa(t, ctx, { comTipo: true })).join('')}</div>`);
+  if (fixadas.length) blocos.push(`<div class="tf-card tf-fixadas"><div class="tf-card-cab"><span class="tf-ped">Fixadas</span><span class="muted">${fixadas.length}</span></div>${fixadas.map(t => linhaTarefa(t, ctx, { comTipo: true })).join('')}</div>`);
   // um grupo por tipo de alerta, do mais urgente para o menos; cada grupo abre a lista
   const soltas = visiveis.filter(t => !t.fixada);
   const tipos = [...new Set(soltas.filter(t => t.tipo === 'producao').map(t => t.k))].sort((a, b) => (TAREFA_PRIO[a] ?? 9) - (TAREFA_PRIO[b] ?? 9));
@@ -588,13 +588,13 @@ function desenharTarefas() {
       l.map(t => linhaTarefa(t, ctx)).join(''), umSo, 'tf-grupo tf-' + tp[1]));
   });
   const notasComp = soltas.filter(t => t.tipo === 'nota' && t.compartilhada);
-  if (notasComp.length) blocos.push(blocoExp('tf-g-notas', `<span class="tf-tag">${d.producao ? '📝 Anotações da produção' : '📌 Enviadas para você'}</span><span class="tf-qtd">${notasComp.length}</span>`,
+  if (notasComp.length) blocos.push(blocoExp('tf-g-notas', `<span class="tf-tag">${d.producao ? 'Anotações da produção' : 'Enviadas para você'}</span><span class="tf-qtd">${notasComp.length}</span>`,
     notasComp.map(t => linhaTarefa(t, ctx)).join(''), !d.producao || umSo, 'tf-grupo'));
   const recebidas = soltas.filter(t => t.tipo === 'nota' && !t.compartilhada && t.enviada_por);
-  if (recebidas.length) blocos.push(`<div class="tf-card tf-recebidas"><div class="tf-card-cab"><span class="tf-ped">📥 Recebidas</span><span class="muted">${recebidas.length}</span></div>${recebidas.map(t => linhaTarefa(t, ctx)).join('')}</div>`);
+  if (recebidas.length) blocos.push(`<div class="tf-card tf-recebidas"><div class="tf-card-cab"><span class="tf-ped">Recebidas</span><span class="muted">${recebidas.length}</span></div>${recebidas.map(t => linhaTarefa(t, ctx)).join('')}</div>`);
   const pessoais = soltas.filter(t => t.tipo === 'nota' && !t.compartilhada && !t.enviada_por);
-  if (pessoais.length) blocos.push(`<div class="tf-card"><div class="tf-card-cab"><span class="tf-ped">${d.producao ? '🔒 Só minhas' : '📝 Minhas anotações'}</span></div>${pessoais.map(t => linhaTarefa(t, ctx)).join('')}</div>`);
-  if (!blocos.length) blocos.push(`<p class="tf-vazio">${TF.soMinhas ? 'Nada em aberto com você. 🎉' : 'Nada em aberto. 🎉'}</p>`);
+  if (pessoais.length) blocos.push(`<div class="tf-card"><div class="tf-card-cab"><span class="tf-ped">${d.producao ? 'Só minhas' : 'Minhas anotações'}</span></div>${pessoais.map(t => linhaTarefa(t, ctx)).join('')}</div>`);
+  if (!blocos.length) blocos.push(`<p class="tf-vazio">${TF.soMinhas ? 'Nada em aberto com você.' : 'Nada em aberto.'}</p>`);
   if (feitas.length) blocos.push(blocoExp('tarefas-feitas', `Feitas hoje (${feitas.length})`,
     `<div class="tf-card tf-feitas">${feitas.map(t => linhaTarefa(t, ctx, { comTipo: true })).join('')}</div>`, false, 'leve'));
 
@@ -622,7 +622,7 @@ function linhaTarefa(t, ctx, op = {}) {
       const forn = lk ? `<a href="${esc(lk)}" target="_blank" rel="noopener noreferrer">${esc(q.forn || '')} ↗</a>` : esc(q.forn || '');
       return `<div class="tf-sub"><a class="tf-ped" href="#/pedido/${esc(q.pedido_id)}" data-tf-ir>#${esc(q.numero)}</a> <span class="tf-cli">${esc(q.cliente || '')}</span>`
         + `<br><span class="tf-item-nome">${esc(q.item || '')}</span><br>${forn}${q.codigo ? ` <span class="tf-cod">${esc(q.codigo)}</span>` : ''}`
-        + `${q.acab ? `<br><span class="mk mk-amb">✂️ ${t.k === 13 ? '' : 'vai para acabamento: '}${esc(q.acab)}</span>` : ''}</div>`;
+        + `${q.acab ? `<br><span class="mk mk-amb">${t.k === 13 ? '' : 'vai para acabamento: '}${esc(q.acab)}</span>` : ''}</div>`;
     });
     if (itens.length) linhas.push(blocoExp('tf-l-' + t.id, `Ver ${itens.length} ${itens.length === 1 ? 'item' : 'itens'}`, itens.join(''), itens.length <= 2, 'leve'));
     if ((t.k === 11 || t.k === 13) && linkSeguro(x.link)) linhas.push(`<a href="${esc(linkSeguro(x.link))}" target="_blank" rel="noopener noreferrer">Abrir o site da ${esc(x.forn || 'fornecedora')} ↗</a>`);

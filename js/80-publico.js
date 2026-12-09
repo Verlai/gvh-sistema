@@ -365,6 +365,11 @@ function docValido(v) {
   return null;
 }
 const linkCadastroPublico = () => location.origin + location.pathname + '#/cadastro';
+// botão "Link do cadastro" (tela Pedidos): copia o link direto; se o navegador não deixar, abre a janela do link
+async function copiarLinkCadastro() {
+  try { await navigator.clipboard.writeText(linkCadastroPublico()); toast('Link do cadastro copiado.'); }
+  catch { modalLinkCadastro(); }
+}
 function modalLinkCadastro() {
   const link = linkCadastroPublico();
   const texto = `Olá! Para agilizar seus pedidos na Gráfica Venda Hoje, faça seu cadastro por este link (leva 2 minutos): ${link}`;
