@@ -1,7 +1,7 @@
 /* ---------- INÍCIO ---------- */
 rota('inicio', async (_p, el) => {
   definirTopoEm(el, `Olá, ${S.usuario.nome.split(' ')[0]}`, `<button class="btn" onclick="recarregar()">Atualizar</button>`);
-  const r = await api('resumo');
+  const [r, pd] = await Promise.all([api('resumo'), pode('edita_financeiro') ? api('painel_dia') : null]);
   const ps = r.por_status || {};
   const qtd = k => k === 'saida' ? (ps.em_transporte || 0) + (ps.aguardando_retirada || 0) : (ps[k] || 0);
   const fin = r.financeiro;
@@ -20,13 +20,34 @@ rota('inicio', async (_p, el) => {
       <div class="cartao-num ${r.producao_atrasada ? 'alerta-num' : ''}"><span class="n num">${r.producao_atrasada}</span><span class="muted small">Itens com previsão de produção vencida</span></div>
       <div class="cartao-num"><span class="n num">${r.itens_em_pre_impressao}</span><span class="muted small">Itens aguardando pré-impressão</span></div>
       <div class="cartao-num ${r.parados_3_dias ? 'alerta-num' : ''}"><span class="n num">${r.parados_3_dias}</span><span class="muted small">Pedidos parados há 3 dias ou mais</span></div>
-      ${fin ? `<div class="cartao-num"><span class="n num">${brl(fin.recebido_hoje)}</span><span class="muted small">Recebido hoje</span></div>` : ''}
+      ${fin && !pd ? `<div class="cartao-num"><span class="n num">${brl(fin.recebido_hoje)}</span><span class="muted small">Recebido hoje</span></div>` : ''}
     </div>
-    ${fin ? `<div class="grade g2" style="margin-top:16px">
+    ${pd ? painelDia(pd) : ''}
+    ${fin && !pd ? `<div class="grade g2" style="margin-top:16px">
       <a class="cartao-num" href="#/financeiro/hoje" style="text-decoration:none;color:inherit"><span class="n num">${fin.vence_hoje}</span><span class="muted small">Parcelas vencendo hoje</span></a>
       <a class="cartao-num ${fin.atrasados ? 'alerta-num' : ''}" href="#/financeiro/atrasados" style="text-decoration:none;color:inherit"><span class="n num">${fin.atrasados} · ${brl(fin.valor_atrasado)}</span><span class="muted small">Parcelas em atraso</span></a>
     </div>` : ''}`;
 });
+// Painel do dia (D222): vendido, recebido, a receber e a pagar, para o Diretor e quem edita o financeiro
+function painelDia(pd) {
+  const v = pd.vendido, rc = pd.recebido, ar = pd.a_receber, ap = pd.a_pagar;
+  const lin = t => `<span class="small muted" style="display:block;margin-top:4px">${t}</span>`;
+  const verm = t => `<span class="small" style="display:block;margin-top:4px;color:var(--vermelho)">${t}</span>`;
+  const cart = (href, num, rot, extra, clique = '') => `<a class="cartao-num" href="${href}"${clique ? ` onclick="${clique}"` : ''} style="text-decoration:none;color:inherit"><span class="n num">${num}</span><span class="muted small">${rot}</span>${extra}</a>`;
+  const ped = n => `${n} ${Number(n) === 1 ? 'pedido' : 'pedidos'}`;
+  return `<div class="painel-cab" style="margin-top:24px"><h2>Painel do dia</h2></div>
+    <div class="grade g4">
+      ${cart('#/pedidos', brl(v.mes), `Vendido no mês · ${ped(v.mes_qtd)}`,
+        lin(`Hoje: ${brl(v.hoje)} · ${ped(v.hoje_qtd)}`) + lin(`Mês passado até ${esc(data(v.mes_anterior_ate).slice(0, 5))}: ${brl(v.mes_anterior)}`))}
+      ${cart('#/conciliacao', brl(rc.mes), 'Recebido no mês', lin(`Hoje: ${brl(rc.hoje)}`))}
+      ${cart('#/resultado', brl(ar.sete_dias), 'A receber nos próximos 7 dias',
+        lin(`Hoje: ${brl(ar.hoje)} · até o fim do mês: ${brl(ar.ate_fim_mes)}`) + (Number(ar.atrasado_qtd) ? verm(`Atrasado: ${brl(ar.atrasado)} (${esc(ar.atrasado_qtd)})`) : ''), 'abrirFluxoCaixa()')}
+      ${cart('#/contas-pagar', brl(ap.sete_dias), 'A pagar nos próximos 7 dias',
+        lin(`Hoje: ${brl(ap.hoje)} · até o fim do mês: ${brl(ap.ate_fim_mes)}`) + (Number(ap.vencido_qtd) ? verm(`Vencido: ${brl(ap.vencido)} (${esc(ap.vencido_qtd)})`) : '')
+        + (Number(ap.a_confirmar_qtd) ? lin(`${esc(ap.a_confirmar_qtd)} a confirmar`) : ''))}
+    </div>`;
+}
+function abrirFluxoCaixa() { S.cache.filtroRes = { ...(S.cache.filtroRes || { mes: hoje().slice(0, 7), modo: 'caixa' }), aba: 'fluxo' }; }
 function irPedidos(etapa) { zerarLista('pedidos'); S.cache.filtroPedidos = { ...(S.cache.filtroPedidos || {}), etapa }; const v = VISTAS.get('pedidos'); if (v) v.sujo = true; location.hash = '#/pedidos'; }
 
 /* ---------- LISTA DE PEDIDOS ---------- */
