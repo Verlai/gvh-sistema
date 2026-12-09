@@ -330,6 +330,7 @@ function verContaPagar(id) {
       ${linha('Senha do PDF', c.tem_senha ? '<span id="cp-senha-v">••••••</span> <button class="btn link peq" data-senha-ver>Ver</button> <button class="btn link peq" data-senha-cop>Copiar</button>' : '')}
       ${linha('CPF/CNPJ', c.documento ? esc(fmtDoc(c.documento)) : '')}
       ${linha('Observação', esc(c.observacao || ''))}
+      ${linha('Competência', c.competencia ? `${esc(c.competencia.slice(5, 7) + '/' + c.competencia.slice(0, 4))} <span class="small muted">(no DRE entra neste mês)</span>` : '')}
       ${linha('No Inter', txtInter)}
       ${linha('Paga em', c.pago_em ? `${esc(data(c.pago_em))} · ${brl(c.valor_pago)} · ${c.pago_como === 'extrato' ? 'pelo extrato' : 'à mão (fora do extrato)'}` : '')}
       ${linha('No extrato', c.movimento ? `${esc(data(c.movimento.data))} · ${esc(c.movimento.descricao || '')} · ${brl(c.movimento.valor)}` : '')}
@@ -480,7 +481,9 @@ async function modalContaPagar(c) {
       <label class="campo cpf-parc" style="max-width:110px">de<input type="number" min="2" max="360" step="1" id="cpf-parcs" value="${esc(c.parcelas ?? '')}"></label>
     </div>
     <p class="small muted" id="cpf-rep-info" style="margin:-4px 0 10px"></p>
-    ${blocoExp('cpf-mais', 'Observação', `<label class="campo">Observação<input type="text" id="cpf-obs" maxlength="500" value="${esc(c.observacao || '')}"></label>`, !!c.observacao, 'leve')}`,
+    ${blocoExp('cpf-mais', 'Observação e competência', `<label class="campo">Observação<input type="text" id="cpf-obs" maxlength="500" value="${esc(c.observacao || '')}"></label>
+      <label class="campo" style="max-width:220px">Competência (mês do DRE)<input type="month" id="cpf-comp" value="${esc((c.competencia || '').slice(0, 7))}"></label>
+      <p class="small muted" style="margin:-4px 0 0">Em branco, a conta entra no DRE no mês do vencimento. Use quando a conta é de outro mês (ex.: aluguel de novembro pago em dezembro).</p>`, !!(c.observacao || c.competencia), 'leve')}`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
   const q = s => m.el.querySelector(s);
   q('[data-v]').onclick = m.fechar;
@@ -562,7 +565,7 @@ async function modalContaPagar(c) {
                 prevista: prev.checked, linha: prev.checked || !boleto ? '' : soDigitos(linha.value),
                 beneficiario_id: b ? b.id : '', beneficiario_nome: b ? '' : ben.value.trim(), documento: doc.readOnly ? '' : soDoc(doc.value),
                 valor: valor.value, vencimento: venc.value, conta_id: contaId, centro_id: centro.value,
-                descricao: q('#cpf-desc').value.trim(), observacao: q('#cpf-obs').value.trim(), recorrente: q('#cpf-rep').value !== 'nao',
+                descricao: q('#cpf-desc').value.trim(), observacao: q('#cpf-obs').value.trim(), competencia: q('#cpf-comp').value || '', recorrente: q('#cpf-rep').value !== 'nao',
                 parcela: q('#cpf-rep').value === 'parcelado' ? q('#cpf-parc').value : '', parcelas: q('#cpf-rep').value === 'parcelado' ? q('#cpf-parcs').value : '' };
     // senha do PDF (D199): só vai quando foi escrita ou tirada; em branco mantém a da conta
     if (senhaInp.value.trim()) d.senha = senhaInp.value.trim();

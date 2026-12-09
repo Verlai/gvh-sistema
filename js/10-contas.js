@@ -61,7 +61,7 @@ const valorRes = v => { const n = Number(v) || 0; return `<span class="num" styl
 rota('resultado', async (_p, el) => {
   if (!pode('edita_financeiro')) throw new Error('Seu perfil não acessa o resultado.');
   definirTopoEm(el, 'Resultado e plano de contas', `<button class="btn" onclick="recarregar()">Atualizar</button>`);
-  const f = S.cache.filtroRes || (S.cache.filtroRes = { aba: 'resultado', mes: hoje().slice(0, 7) });
+  const f = S.cache.filtroRes || (S.cache.filtroRes = { aba: 'resultado', mes: hoje().slice(0, 7), modo: 'caixa' });
   S.plano = await api('plano_contas');
   const abas = [['resultado', 'Resultado do mês'], ['classificar', 'Classificar'], ['fornecedores', 'Fornecedores'], ['contas', 'Plano de contas'], ['regras', 'Regras']];
   const chips = `<div class="chips" style="margin-bottom:12px">${abas.map(([k, n]) => `<button class="chip ${f.aba === k ? 'ativo' : ''}" data-aba-res="${k}">${n}</button>`).join('')}</div>`;
@@ -73,9 +73,10 @@ rota('resultado', async (_p, el) => {
   $$('[data-aba-res]').forEach(b => b.onclick = () => { f.aba = b.dataset.abaRes; recarregar(); });
 });
 
-// aba "Resultado do mês": por caixa (o que entrou e saiu no Inter no mês), com CV%, DF% e margem
+// aba "Resultado do mês": por caixa (o que entrou e saiu no Inter no mês) ou por competência (DRE, D212–D215), com CV%, DF% e margem
 async function resultadoMes(el, chips, f) {
-  const r = await api('resultado_mes', { mes: f.mes });
+  const comp = f.modo === 'competencia';
+  const r = await api(comp ? 'resultado_competencia' : 'resultado_mes', { mes: f.mes });
   const g = k => Number(r.grupos[k] || 0);
   const cie = r.cielo || {};
   const pct = v => v === null || v === undefined ? '—' : String(v).replace('.', ',') + '%';
@@ -86,7 +87,7 @@ async function resultadoMes(el, chips, f) {
       `<table><tbody>${cs.map(c => `<tr><td>${esc(c.codigo + ' · ' + c.nome)}${c.amortizacao ? ' ' + badge('Amortização', 'b-ambar') : ''}
         ${Number(c.qtd) ? `<span class="small muted">· ${esc(c.qtd)} mov.</span>` : ''}${Number(c.codigo) === 40 && Number(cie.taxa) ? '<span class="small muted"> · inclui a taxa prevista da Cielo</span>' : ''}</td>
         <td class="dir">${valorRes(c.total)}</td>
-        <td class="dir">${Number(c.qtd) ? `<button class="btn link peq" data-ver-conta="${c.id}">Ver</button>` : ''}</td></tr>`).join('')}</tbody></table>`, false);
+        <td class="dir">${Number(c.qtd) && !comp ? `<button class="btn link peq" data-ver-conta="${c.id}">Ver</button>` : ''}</td></tr>`).join('')}</tbody></table>`, false);
   };
   const sub = (rot, v) => `<div style="display:flex;justify-content:space-between;padding:10px 4px;border-top:2px solid var(--linha)"><b>${esc(rot)}</b><b>${valorRes(v)}</b></div>`;
   const mc = g('receita') + g('deducao') + g('custo_direto_variavel') + g('custo_indireto_variavel');
@@ -96,8 +97,11 @@ async function resultadoMes(el, chips, f) {
     <div class="painel filtros">${chips}
       <div class="linha-form" style="margin-bottom:12px">
         <label class="campo" style="max-width:220px">Mês<input type="month" id="res-mes" value="${esc(f.mes)}"></label>
+        <div class="chips" style="align-self:flex-end;margin-bottom:6px">${[['caixa', 'Por caixa'], ['competencia', 'Por competência']].map(([k, n]) =>
+          `<button class="chip ${(f.modo || 'caixa') === k ? 'ativo' : ''}" data-modo-res="${k}">${n}</button>`).join('')}</div>
       </div>
-      ${Number(pend.qtd) ? `<div class="alerta" style="margin-bottom:12px">${esc(pend.qtd)} movimento(s) do mês ainda sem conta (${brl(pend.valor)}). O resultado fica incompleto até classificar. <button class="btn link peq" id="res-ir-fila">Classificar agora</button></div>` : ''}
+      ${comp ? avisosCompetencia(r) : ''}
+      ${Number(pend.qtd) ? `<div class="alerta" style="margin-bottom:12px">${esc(pend.qtd)} ${comp ? 'lançamento(s)' : 'movimento(s)'} do mês ainda sem conta (${brl(pend.valor)}). O resultado fica incompleto até classificar. <button class="btn link peq" id="res-ir-fila">Classificar agora</button></div>` : ''}
       <div class="grade g4" style="margin-bottom:14px">
         <div class="cartao-num"><span class="n num">${brl(r.vendas)}</span><span class="muted small">Receitas de vendas</span></div>
         <div class="cartao-num"><span class="n num">${valorRes(r.resultado)}</span><span class="muted small">Resultado (${pct(ind.resultado_pct)})</span></div>
@@ -112,16 +116,30 @@ async function resultadoMes(el, chips, f) {
         ${grupo('fora_resultado')}
       </div>
       ${!r.contas.length ? '<div class="vazio">Nenhum movimento classificado neste mês.</div>' : ''}
-      ${blocoCielo(cie)}
-      ${blocoExp('res-como', 'Como funciona', `<p class="small muted" style="margin:0">É o resultado <b>por caixa</b>: tudo o que entrou e saiu da conta do Inter no mês, cada movimento na sua conta. Entradas de clientes (Pix, boleto, Cielo) vão sozinhas para "Receitas de vendas"; juros e multa de boleto, para "Receita de juros". O Pix da Cielo chega sem a taxa: a taxa prevista das vendas pelo link entra em "Taxa de maquininha e cartão" e o mesmo valor volta para "Receitas de vendas" (o resultado não muda; veja o bloco "Cartão (Cielo)"). As saídas são classificadas pelas regras (CPF/CNPJ ou nome); o que nenhuma regra pega vai para "Classificar". CV = deduções + custos variáveis; DF = custos fixos + despesas operacionais + financeiras; margem de contribuição = o que sobra das vendas depois do CV. A conta "Dívidas" (parcela de empréstimo) entra inteira, com principal e juros, por enquanto. O rateio do balcão (pago pela Ruth) ainda não aparece aqui: ele não passa pelo extrato.</p>`, false, 'leve')}
+      ${comp ? '' : blocoCielo(cie)}
+      ${comp ? blocoExp('res-como-comp', 'Como funciona', `<p class="small muted" style="margin:0">É o DRE <b>por competência</b>: cada venda e cada custo no mês a que pertencem, e não no mês em que o dinheiro entrou ou saiu. <b>Receita:</b> o valor total dos pedidos criados no mês (pedido cancelado ou excluído sai). <b>Fornecedor:</b> o custo dos itens desses pedidos (o Pix ao fornecedor não entra; a diferença fica na conta corrente do fornecedor). <b>Comissão:</b> a dos pedidos do mês (entra quando o pedido é pago). <b>Designer:</b> as artes prontas no mês. <b>Salário:</b> no mês de referência. <b>Contas a pagar:</b> no mês do vencimento ou no campo "Competência" da conta. <b>DAS:</b> o pago no mês seguinte. <b>Outras saídas do extrato:</b> no dia em que saíram. Devolução parcial e estorno parcial no cartão entram no mês em que foram feitos. O número é sempre recalculado: um custo corrigido depois muda o mês antigo.</p>`, false, 'leve') : blocoExp('res-como', 'Como funciona', `<p class="small muted" style="margin:0">É o resultado <b>por caixa</b>: tudo o que entrou e saiu da conta do Inter no mês, cada movimento na sua conta. Entradas de clientes (Pix, boleto, Cielo) vão sozinhas para "Receitas de vendas"; juros e multa de boleto, para "Receita de juros". O Pix da Cielo chega sem a taxa: a taxa prevista das vendas pelo link entra em "Taxa de maquininha e cartão" e o mesmo valor volta para "Receitas de vendas" (o resultado não muda; veja o bloco "Cartão (Cielo)"). As saídas são classificadas pelas regras (CPF/CNPJ ou nome); o que nenhuma regra pega vai para "Classificar". CV = deduções + custos variáveis; DF = custos fixos + despesas operacionais + financeiras; margem de contribuição = o que sobra das vendas depois do CV. A conta "Dívidas" (parcela de empréstimo) entra inteira, com principal e juros, por enquanto. O rateio do balcão (pago pela Ruth) ainda não aparece aqui: ele não passa pelo extrato.</p>`, false, 'leve')}
     </div>`;
   $('#res-mes').onchange = e => { if (e.target.value) { f.mes = e.target.value; recarregar(); } };
+  $$('[data-modo-res]').forEach(b => b.onclick = () => { f.modo = b.dataset.modoRes; recarregar(); });
   const ir = $('#res-ir-fila'); if (ir) ir.onclick = () => { f.aba = 'classificar'; recarregar(); };
   $$('[data-ver-conta]').forEach(b => b.onclick = () => {
     const [a, mm] = f.mes.split('-').map(Number), fim = new Date(a, mm, 0).getDate();
     S.cache.filtroClass = { modo: 'todos', busca: '', de: f.mes + '-01', ate: `${f.mes}-${String(fim).padStart(2, '0')}`, conta_id: b.dataset.verConta };
     zerarLista('class'); f.aba = 'classificar'; recarregar();
   });
+}
+
+// avisos do DRE por competência (D215): prévia / antes do início, DAS ainda não pago, itens sem custo
+function avisosCompetencia(r) {
+  const sc = r.sem_custo || {}, mm = v => String(v || '').slice(5, 7) + '/' + String(v || '').slice(0, 4);
+  const av = [];
+  if (r.antes_inicio) av.push(`<div class="alerta" style="margin-bottom:12px">Os pedidos de ${esc(mm(r.mes))} estão no Imprima Store: o sistema começou a valer em ${esc(mm(r.inicio))}. A receita e os custos deste mês ficam incompletos.</div>`);
+  else if (r.previa) av.push('<div class="alerta" style="margin-bottom:12px">Prévia: o mês de início do uso real ainda não foi escolhido. Os meses em que os pedidos ainda estavam no Imprima Store aparecem com receita baixa.</div>');
+  if (!r.das_pago) av.push(`<div class="alerta" style="margin-bottom:12px">DAS de ${esc(mm(r.mes))} ainda não pago: o imposto entra quando for pago, no mês seguinte.</div>`);
+  if (Number(sc.qtd)) av.push(blocoExp('res-sem-custo', `${esc(sc.qtd)} item(ns) sem custo (${brl(sc.valor)} de venda): o custo do fornecedor está incompleto`,
+    `<table><tbody>${(sc.itens || []).map(i => `<tr><td><a href="#/pedido/${esc(i.pedido_id)}">#${esc(i.pedido_numero)}</a></td><td>${esc(i.descricao || '')}</td><td class="dir">${brl(i.valor)}</td></tr>`).join('')}</tbody></table>
+     ${Number(sc.qtd) > (sc.itens || []).length ? `<p class="small muted">Mostrando ${(sc.itens || []).length} de ${esc(sc.qtd)}.</p>` : ''}`, Number(sc.qtd) <= 3, 'leve'));
+  return av.join('');
 }
 
 // bloco "Cartão (Cielo)" do Resultado: taxa prevista (tabela de taxas × vendas pelo link, menos o devolvido nos estornos)
