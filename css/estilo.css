@@ -409,3 +409,10 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .cp-corpo .vazio{padding:16px 10px}
 .cp-sobra{border:1px dashed var(--linha);border-radius:8px;padding:10px 12px;background:var(--linha-2)}
 .cp-corpo .roda{display:inline-block;width:12px;height:12px;vertical-align:-2px;border:2px solid #d8e2de;border-top-color:var(--verde);border-radius:50%;animation:gira .7s linear infinite}
+/* lucro estimado (D225): só texto, sem cartão */
+.lucro-linha{font-size:12px;white-space:nowrap}
+.lucro-mais{color:var(--verde)} .lucro-menos{color:var(--vermelho)} .lucro-amb{color:var(--ambar)}
+.lucro-ver{font-size:12px}
+.g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:1100px){ .g5{grid-template-columns:repeat(3,minmax(0,1fr))} }
+@media (max-width:560px){ .g5{grid-template-columns:1fr} }

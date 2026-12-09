@@ -35,8 +35,9 @@ function painelDia(pd) {
   const verm = t => `<span class="small" style="display:block;margin-top:4px;color:var(--vermelho)">${t}</span>`;
   const cart = (href, num, rot, extra, clique = '') => `<a class="cartao-num" href="${href}"${clique ? ` onclick="${clique}"` : ''} style="text-decoration:none;color:inherit"><span class="n num">${num}</span><span class="muted small">${rot}</span>${extra}</a>`;
   const ped = n => `${n} ${Number(n) === 1 ? 'pedido' : 'pedidos'}`;
+  const lm = pd.lucro_mes;
   return `<div class="painel-cab" style="margin-top:24px"><h2>Painel do dia</h2></div>
-    <div class="grade g4">
+    <div class="grade ${lm ? 'g5' : 'g4'}">
       ${cart('#/pedidos', brl(v.mes), `Vendido no mês · ${ped(v.mes_qtd)}`,
         lin(`Hoje: ${brl(v.hoje)} · ${ped(v.hoje_qtd)}`) + lin(`Mês passado até ${esc(data(v.mes_anterior_ate).slice(0, 5))}: ${brl(v.mes_anterior)}`))}
       ${cart('#/conciliacao', brl(rc.mes), 'Recebido no mês', lin(`Hoje: ${brl(rc.hoje)}`))}
@@ -45,8 +46,12 @@ function painelDia(pd) {
       ${cart('#/contas-pagar', brl(ap.sete_dias), 'A pagar nos próximos 7 dias',
         lin(`Hoje: ${brl(ap.hoje)} · até o fim do mês: ${brl(ap.ate_fim_mes)}`) + (Number(ap.vencido_qtd) ? verm(`Vencido: ${brl(ap.vencido)} (${esc(ap.vencido_qtd)})`) : '')
         + (Number(ap.a_confirmar_qtd) ? lin(`${esc(ap.a_confirmar_qtd)} a confirmar`) : ''))}
+      ${lm ? cart('#/resultado', `<span class="${Number(lm.lucro) < 0 ? 'lucro-menos' : 'lucro-mais'}">${brl(lm.lucro)}</span>`, 'Lucro estimado do mês',
+        lin(`${lm.pct !== null ? String(lm.pct).replace('.', ',') + '% das vendas · ' : ''}${ped(lm.pedidos_qtd)}`)
+        + (Number(lm.sem_custo_qtd) ? `<span class="small lucro-amb" style="display:block;margin-top:4px">${esc(lm.sem_custo_qtd)} materiais sem custo</span>` : ''), 'abrirLucroPedidos()') : ''}
     </div>`;
 }
+function abrirLucroPedidos() { S.cache.filtroRes = { ...(S.cache.filtroRes || { mes: hoje().slice(0, 7), modo: 'caixa' }), aba: 'lucro' }; }
 function abrirFluxoCaixa() { S.cache.filtroRes = { ...(S.cache.filtroRes || { mes: hoje().slice(0, 7), modo: 'caixa' }), aba: 'fluxo' }; }
 function irPedidos(etapa) { zerarLista('pedidos'); S.cache.filtroPedidos = { ...(S.cache.filtroPedidos || {}), etapa }; const v = VISTAS.get('pedidos'); if (v) v.sujo = true; location.hash = '#/pedidos'; }
 
@@ -191,7 +196,7 @@ rota('pedido', async (id, el) => {
                 ${i.arte_drive_url ? `<a href="${esc(i.arte_drive_url)}" target="_blank" rel="noopener">Drive</a><br>` : ''}
                 ${!i.arte_url && !i.arte_drive_url ? '<span class="muted">—</span>' : ''}</td>
             ${pode('ve_valores') ? `<td class="dir num">${brl(i.valor_total)}<div class="small muted">${unitario(i.valor_total, i.quantidade)} un</div></td>` : ''}
-            ${pode('ve_custo') ? `<td class="dir num">${i.custo != null ? brl(i.custo) : '<span class="muted">—</span>'}</td>` : ''}
+            ${pode('ve_custo') ? `<td class="dir num">${i.custo != null ? brl(i.custo) : '<span class="muted">—</span>'}${i.lucro && i.status !== 'cancelado' ? `<div>${linhaLucro(i.lucro, i.id)}</div>` : ''}</td>` : ''}
             <td class="dir" style="white-space:nowrap">${i.status !== 'cancelado' ? `<button class="btn peq" onclick="modalItem('${i.id}')">Editar</button>` : ''}
               ${podeCancelarItem(p, i) ? `<button class="btn peq perigo" onclick="modalCancelarItem('${i.id}')">Cancelar item</button>` : ''}
               ${i.status === 'cancelado' && p.status !== 'cancelado' && (pode('cria_pedidos') || p.confirma_producao) ? `<button class="btn peq" onclick="excluirItemCancelado('${i.id}')">Excluir</button>` : ''}</td>
@@ -208,6 +213,7 @@ rota('pedido', async (id, el) => {
         <span class="muted">Itens ${brl(p.valor_itens)}${Number(p.desconto) ? ` · ${rotDesconto(p)} ${brl(p.desconto)}` : ''}${Number(p.desconto_pix_valor) ? ` · Pix à vista (${PIX_PCT}%) ${brl(p.desconto_pix_valor)}` : ''}${Number(p.frete) ? ` · Frete ${brl(p.frete)}` : ''}</span>
         <b class="num">${brl(p.valor_total)}</b>
         ${pode('ve_custo') && p.custo_total != null ? `<span class="small muted">Custo ${brl(p.custo_total)} · Margem ${brl(p.valor_total - p.custo_total)}${p.valor_total > 0 ? ` (${Math.round((p.valor_total - p.custo_total) / p.valor_total * 100)}%)` : ''}</span>` : ''}
+        ${p.lucro ? `<span class="small">Lucro do pedido: ${linhaLucro(p.lucro, 'p' + p.id)}</span>` : ''}
       </div>` : ''}
     </div>
 

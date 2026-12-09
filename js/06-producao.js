@@ -33,7 +33,7 @@ rota('producao', async (_p, el) => {
         ${lista.sort((a, b) => (b.producao_atrasada - a.producao_atrasada) || String(a.prazo_producao).localeCompare(String(b.prazo_producao))).map(i => `<tr>
           ${despacha ? `<td><input type="checkbox" class="sel-item sel-desp" value="${i.id}" aria-label="Selecionar item"></td>` : ''}
           <td><a href="#/pedido/${i.pedido_id}"><b>${esc(i.pedido_numero)}</b></a><div class="small muted">${esc(i.cliente_nome)}</div></td>
-          <td>${esc(i.descricao)}${linkArte(i)}${etqPag(i)}${seloDigital(i.digital)}${seloConferencia(i.conferencia, i.status)}<div class="small muted">${num(i.quantidade)} un</div><div data-arq-item="${i.id}"></div>${i.observacao ? `<div class="small" style="margin-top:4px"><span class="muted">Obs. interna:</span> ${esc(i.observacao)}</div>` : ''}${infoAcabamento(i)}</td>
+          <td>${esc(i.descricao)}${linkArte(i)}${etqPag(i)}${seloDigital(i.digital)}${seloConferencia(i.conferencia, i.status)}<div class="small muted">${num(i.quantidade)} un</div>${i.lucro ? `<div>${linhaLucro(i.lucro, i.id)}</div>` : ''}<div data-arq-item="${i.id}"></div>${i.observacao ? `<div class="small" style="margin-top:4px"><span class="muted">Obs. interna:</span> ${esc(i.observacao)}</div>` : ''}${infoAcabamento(i)}</td>
           <td>${esc(i.codigo_producao)}</td>
           <td class="num" style="${i.producao_atrasada ? 'color:var(--vermelho);font-weight:500' : ''}">${data(i.prazo_producao)}${i.producao_atrasada ? ' · atrasado' : ''}</td>
           <td class="num">${data(i.data_prevista_entrega)}</td>
@@ -132,7 +132,7 @@ function htmlPreImpressao(pre, { criaForn, podeDevolverArte }) {
         <td class="num small" style="${pr.p <= 1 ? 'color:var(--vermelho);font-weight:600' : pr.d === 1 ? 'color:#9a6410;font-weight:600' : ''}">${data(i.data_prevista_entrega)}</td>
         <td class="num small" style="${prevDepois ? 'color:var(--vermelho);font-weight:600' : ''}" ${prevDepois ? 'title="Depois da previsão de entrega"' : ''}>${i.prazo_producao ? data(i.prazo_producao) : '<span class="muted">—</span>'}</td>
         <td class="small">${i.codigo_producao ? esc(i.codigo_producao) : '<span class="muted">—</span>'}</td>
-        ${custo ? `<td class="num small dir">${i.custo != null ? brl(i.custo) : '<span class="muted">—</span>'}</td>` : ''}
+        ${custo ? `<td class="num small dir">${i.custo != null ? brl(i.custo) : '<span class="muted">—</span>'}${i.lucro ? `<div>${linhaLucro(i.lucro, i.id)}</div>` : ''}</td>` : ''}
         <td class="dir" style="white-space:nowrap">${pronto ? '<span class="mk mk-verde" title="Fornecedor, previsão e código preenchidos">Pronto</span>' : ''} <span class="seta">›</span></td>
       </tr>
       <tr class="pre-det" ${ab ? '' : 'hidden'}><td colspan="${cols}">${detalhePre(i, pr, { criaForn, podeDevolverArte, custo })}</td></tr>

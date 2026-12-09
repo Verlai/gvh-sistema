@@ -64,8 +64,11 @@ rota('resultado', async (_p, el) => {
   const f = S.cache.filtroRes || (S.cache.filtroRes = { aba: 'resultado', mes: hoje().slice(0, 7), modo: 'caixa' });
   S.plano = await api('plano_contas');
   const abas = [['resultado', 'Resultado do mês'], ['fluxo', 'Fluxo de caixa'], ['classificar', 'Classificar'], ['fornecedores', 'Fornecedores'], ['contas', 'Plano de contas'], ['regras', 'Regras']];
+  if (ehDiretor()) abas.splice(1, 0, ['lucro', 'Lucro por pedido']);
+  else if (f.aba === 'lucro') f.aba = 'resultado';
   const chips = `<div class="chips" style="margin-bottom:12px">${abas.map(([k, n]) => `<button class="chip ${f.aba === k ? 'ativo' : ''}" data-aba-res="${k}">${n}</button>`).join('')}</div>`;
   if (f.aba === 'fluxo') await fluxoCaixa(el, chips);
+  else if (f.aba === 'lucro') await lucroPedidos(el, chips);
   else if (f.aba === 'classificar') await filaClassificar(el, chips);
   else if (f.aba === 'fornecedores') await fornecedoresSaldo(el, chips);
   else if (f.aba === 'contas') planoContasTela(el, chips);

@@ -98,7 +98,7 @@ async function api(acao, dados = {}, silencioso = false, semBarra = false) {
       if (j && j.codigo) err.codigo = j.codigo;
       throw err;
     }
-    if (!/^(login|sessao|base|resumo|listar_|obter_|buscar_|artes_pagamentos|arte_arquivo|comprovante_arquivo|calcular_preco|conferir_produto|verificar_documento|ncm_consultar|fornecedor_senha|orc_publico|prova_publica$|prova_publica_imagem|previa_cancelamento|gabaritos$|gabarito_historico$|gabarito_drive$|tarefas$|tarefa_salvar$|item_arte_previa$|banco_movimentos$|inter_boleto_pdf$|plano_contas$|classificar_lista$|resultado_mes$|resultado_competencia$|painel_dia$|fornecedores_saldo$|fornecedor_extrato$|cobranca_painel$|cobranca_anotacoes$|contas_pagar$|conta_pagar_ler$|conta_pagar_saidas$|cp_beneficiarios$|cp_beneficiario_senha$|cp_conta_senha$|cp_email$|usuarios_salarios$|salario_ver$)/.test(acao) && acao !== 'cadastro_publico' && !(acao === 'feriados' && !dados.salvar && !dados.excluir)) marcarTelasDesatualizadas();
+    if (!/^(login|sessao|base|resumo|listar_|obter_|buscar_|artes_pagamentos|arte_arquivo|comprovante_arquivo|calcular_preco|conferir_produto|verificar_documento|ncm_consultar|fornecedor_senha|orc_publico|prova_publica$|prova_publica_imagem|previa_cancelamento|gabaritos$|gabarito_historico$|gabarito_drive$|tarefas$|tarefa_salvar$|item_arte_previa$|banco_movimentos$|inter_boleto_pdf$|plano_contas$|classificar_lista$|resultado_mes$|resultado_competencia$|painel_dia$|lucro_pedidos$|fornecedores_saldo$|fornecedor_extrato$|cobranca_painel$|cobranca_anotacoes$|contas_pagar$|conta_pagar_ler$|conta_pagar_saidas$|cp_beneficiarios$|cp_beneficiario_senha$|cp_conta_senha$|cp_email$|usuarios_salarios$|salario_ver$)/.test(acao) && acao !== 'cadastro_publico' && !(acao === 'feriados' && !dados.salvar && !dados.excluir)) marcarTelasDesatualizadas();
     return j;
   } catch (e) {
     if (!silencioso) toast(e.message === 'Failed to fetch' ? 'Sem conexão com o servidor.' : e.message, true);
@@ -726,3 +726,41 @@ async function salvarNovaTarefa(e) {
   });
   carregarTarefas(); inp.focus();
 }
+
+/* ---------- LUCRO ESTIMADO (D223–D227): o banco só manda estes números para o Diretor ---------- */
+// linha curta: +R$ lucro (verde) −R$ descontado (vermelho) (%) · ver cálculo
+const LUCROS = new Map();
+function linhaLucro(l, chave) {
+  if (!l) return '';
+  if (l.sem_custo) return '<span class="lucro-linha muted">Sem custo ainda</span>';
+  LUCROS.set(String(chave), l);
+  const lucro = Number(l.lucro), pct = l.pct === null || l.pct === undefined ? null : Number(l.pct);
+  const cls = pct === null ? '' : pct < 0 ? 'lucro-menos' : pct < Number(l.minimo_pct) ? 'lucro-amb' : '';
+  return `<span class="lucro-linha"><b class="${lucro < 0 ? 'lucro-menos' : 'lucro-mais'}">${lucro < 0 ? '−' : '+'}${brl(Math.abs(lucro))}</b>
+    <span class="lucro-menos">−${brl(l.descontado)}</span>${pct !== null ? ` <span class="${cls}">(${String(pct).replace('.', ',')}%)</span>` : ''}${Number(l.sem_custo_qtd) ? ` <span class="lucro-amb">· parcial: ${esc(l.sem_custo_qtd)} sem custo</span>` : ''}
+    · <a href="#" class="lucro-ver" data-lucro="${esc(chave)}">ver cálculo</a></span>`;
+}
+function modalLucro(l) {
+  if (!l) return;
+  const pedido = l.itens_qtd !== undefined;
+  const pctTxt = v => String(Number(v)).replace('.', ',') + '%';
+  const lin = (rot, v, menos, obs = '') => `<tr><td>${rot}${obs ? ` <span class="small muted">${obs}</span>` : ''}</td><td class="dir num ${menos ? 'lucro-menos' : ''}">${menos ? '−' : ''}${brl(v)}</td></tr>`;
+  abrirModal({ titulo: pedido ? 'Lucro estimado do pedido' : `Lucro estimado · ${l.descricao || 'material'}`, corpo: `
+    <table><tbody>
+      ${lin(pedido ? 'Venda do pedido' : 'Venda do material', l.venda, false, pedido ? (Number(l.frete) ? `inclui frete de ${brl(l.frete)}` : '') : 'com a parte dele no desconto')}
+      ${lin('Custo do fornecedor', l.custo || 0, true, pedido ? (Number(l.sem_custo_qtd) ? `${esc(l.sem_custo_qtd)} material(is) ainda sem custo` : '') : (l.sem_custo ? 'ainda sem custo' : ''))}
+      ${lin('Comissão do vendedor', l.comissao, true, l.comissao_pct !== undefined && l.comissao_pct !== null ? pctTxt(l.comissao_pct) : '')}
+      ${lin('Designer', l.designer, true, 'artes do ' + (pedido ? 'pedido' : 'material'))}
+      ${lin('Taxa da Cielo', l.cielo, true, 'prevista')}
+      ${lin('DAS estimado', l.das, true, l.das_pct !== undefined ? pctTxt(l.das_pct) : '')}
+      <tr><td><b>Lucro estimado</b></td><td class="dir num"><b class="${Number(l.lucro) < 0 ? 'lucro-menos' : 'lucro-mais'}">${brl(l.lucro)}</b>${l.pct !== null && l.pct !== undefined ? ` (${pctTxt(l.pct)})` : ''}</td></tr>
+    </tbody></table>
+    <p class="small muted" style="margin:12px 0 0">Estimativa só para o Diretor, calculada na hora. Não entram despesas fixas. Comissão, designer e Cielo são previstos até o pagamento. DAS e lucro mínimo (${pctTxt(l.minimo_pct)}) ficam em Resultado e contas › Lucro por pedido.</p>` });
+}
+// captura: o clique em "ver cálculo" não abre nem fecha a linha onde ele está
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('[data-lucro]');
+  if (!a) return;
+  e.preventDefault(); e.stopPropagation();
+  modalLucro(LUCROS.get(a.dataset.lucro));
+}, true);
