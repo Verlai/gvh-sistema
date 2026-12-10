@@ -30,14 +30,16 @@ const pedQtd = n => `${n} ${Number(n) === 1 ? 'pedido' : 'pedidos'}`;
 
 // Bloco Vendas: vendido no mês e hoje, ticket médio e clientes novos, com o mês passado até o mesmo dia
 function blocoVendasInicio(pv, avisos) {
-  const m = pv.mes, h = pv.hoje, a = pv.mes_anterior, ate = esc(data(pv.mes_anterior_ate).slice(0, 5));
+  // mês passado inteiro, do dia 1 ao último dia (dono, 10/12)
+  const m = pv.mes, h = pv.hoje, a = pv.mes_anterior, nm = MESES_VENDAS[Number(String(pv.mes_anterior_ate).slice(5, 7)) - 1] || 'Mês passado';
+  const ant = nm.charAt(0).toUpperCase() + nm.slice(1);
   return `${cabInicio(pv.proprio ? 'Minhas vendas' : 'Vendas', typeof ehDiretor === 'function' && ehDiretor() ? '<a href="#/vendas">Vendas por mês</a>' : '', true)}
     <div class="grade g3">
       ${cartaoInicio('#/pedidos', brl(m.vendido), `Vendido no mês · ${pedQtd(m.pedidos)}`,
-        linInicio(`Hoje: ${brl(h.vendido)} · ${pedQtd(h.pedidos)}`) + linInicio(`Mês passado até ${ate}: ${brl(a.vendido)} · ${pedQtd(a.pedidos)}`))}
-      ${cartaoInicio('', brl(m.ticket), 'Ticket médio do mês', linInicio(`Mês passado até ${ate}: ${brl(a.ticket)}`))}
+        linInicio(`Hoje: ${brl(h.vendido)} · ${pedQtd(h.pedidos)}`) + linInicio(`${ant}: ${brl(a.vendido)} · ${pedQtd(a.pedidos)}`))}
+      ${cartaoInicio('', brl(m.ticket), 'Ticket médio do mês', linInicio(`${ant}: ${brl(a.ticket)}`))}
       ${cartaoInicio('', esc(pv.clientes_novos), Number(pv.clientes_novos) === 1 ? 'Cliente novo no mês' : 'Clientes novos no mês',
-        linInicio(`Mês passado até ${ate}: ${esc(pv.clientes_novos_anterior)}`))}
+        linInicio(`${ant}: ${esc(pv.clientes_novos_anterior)}`))}
     </div>
     ${avisos}`;
 }
