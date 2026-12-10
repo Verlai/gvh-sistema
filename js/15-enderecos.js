@@ -27,13 +27,14 @@ function enderecoDoGoogle(pl) {
     cidade: L('administrative_area_level_2') || L('locality'), uf: C('administrative_area_level_1'),
     lat: pl.location?.lat(), lng: pl.location?.lng(), place_id: pl.id || null };
 }
-// monta a busca do Google em `alvo`; devolve false se não houver Google (sem chave ou sem conexão)
-async function montarBuscaGoogle(alvo, aoEscolher) {
+// monta a busca do Google em `alvo`; devolve false se não houver Google (sem chave ou sem conexão).
+// aoErro: o Google recusou a busca (ex.: limite do dia na Places API) → quem chamou mostra os campos à mão
+async function montarBuscaGoogle(alvo, aoEscolher, aoErro) {
   const gm = await googleMaps().catch(() => null); if (!gm || !alvo.isConnected) return false;
   try {
     const { PlaceAutocompleteElement } = await gm.importLibrary('places');
     const el = new PlaceAutocompleteElement({ includedRegionCodes: ['br'] });
-    el.style.width = '100%';
+    el.style.width = '100%'; el.style.colorScheme = 'light';   // sem isso fica preta no Windows em modo escuro
     alvo.replaceChildren(el);
     const escolher = async place => {
       await place.fetchFields({ fields: ['addressComponents', 'location', 'id'] });
@@ -41,6 +42,7 @@ async function montarBuscaGoogle(alvo, aoEscolher) {
     };
     el.addEventListener('gmp-select', e => e.placePrediction && escolher(e.placePrediction.toPlace()));
     el.addEventListener('gmp-placeselect', e => e.place && escolher(e.place));   // versão antiga do evento
+    el.addEventListener('gmp-error', () => { if (aoErro) aoErro(); });
     return true;
   } catch { return false; }
 }
@@ -140,7 +142,8 @@ function editorEnderecos(caixa, inicial, podeEditar) {
         cidade: g.cidade, uf: g.uf, lat: g.lat, lng: g.lng, place_id: g.place_id });
       e._manual = false; desenhar();
       const n = caixa.querySelector('[data-f="numero"]'); if (n && !n.value) n.focus();
-    }).then(ok => {
+    }, () => { googleOk = false; desenhar(); toast('A busca do Google não respondeu. Preencha o endereço à mão.', true); }).then(ok => {
+      if (googleOk === false) return;   // já deu erro nesta aba: fica no preenchimento à mão
       const antes = googleOk; googleOk = ok;
       if (antes !== ok) desenhar();   // primeira resposta do Google: mostra a busca (ou, sem Google, todos os campos)
     });

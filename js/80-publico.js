@@ -492,7 +492,8 @@ function formularioCadastro(alvo, { textoBotao = 'Enviar cadastro', extraHtml = 
       .forEach(([n, v]) => { F[n].value = v || ''; });
     ponto = { lat: g.lat, lng: g.lng, place_id: g.place_id }; dica('cep', ''); manual = false; mostrarCampos();
     if (!F.numero.value) F.numero.focus();
-  }).then(ok => { gOk = ok; if (ok) alvo.querySelector('[data-gbusca-l]').style.display = ''; mostrarCampos(); });
+  }, () => { gOk = false; alvo.querySelector('[data-gbusca-l]').style.display = 'none'; mostrarCampos(); F.cep.focus(); }).then(ok => {
+    if (gOk === false) return; gOk = ok; if (ok) alvo.querySelector('[data-gbusca-l]').style.display = ''; mostrarCampos(); });
   mostrarCampos();
   F.aniversario.oninput = () => { let v = F.aniversario.value.replace(/\D/g, '').slice(0, 4); if (v.length > 2) v = v.slice(0, 2) + '/' + v.slice(2); F.aniversario.value = v; };
   F.telefone.onblur = () => { const d = F.telefone.value.replace(/\D/g, ''); if (d.length === 10 || d.length === 11) F.telefone.value = fmtTel('55' + d); };
