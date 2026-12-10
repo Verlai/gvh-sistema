@@ -3,17 +3,21 @@ rota('arte', async (_p, el) => {
   S.cache.voltarArte = 'arte';
   const designers = S.base?.designers || [];
   definirTopoEm(el, 'Arte', `<button class="btn" onclick="recarregar()">Atualizar</button>`);
+  if (S.cache.abaArte === 'designers' && !ehDiretor()) S.cache.abaArte = 'em_andamento';
   const f = S.cache.abaArte || (S.cache.abaArte = 'em_andamento');
   const fl = S.cache.filtroArteFila || (S.cache.filtroArteFila = 'todos');
   const des = S.cache.desArte || '';
   const abas = [['em_andamento', 'Em andamento'], ['concluidas', 'Concluídas'], ['todas', 'Todas']];
+  if (ehDiretor()) abas.push(['designers', 'Pagamento dos designers']);   // só o Diretor (D239); o banco confere de novo
+  const chips = `<div class="chips" style="margin-bottom:14px">${abas.map(([k, n]) => `<button class="chip ${f === k ? 'ativo' : ''}" onclick="S.cache.abaArte='${k}';recarregar()">${n}</button>`).join('')}</div>`;
+  if (f === 'designers') return abaDesignersArte(el, chips);
   const b = S.cache.buscaArte || '';
   const vd = S.cache.vendArte || '';
   const r = await api('listar_artes', { situacao: f, designer_id: des || null, vendedor_id: vd || null, busca: b || null, limite: 100 });
   vistaDoEl(el).artes = r.artes;
   await carregarGabaritos().catch(() => {});
   el.innerHTML = `
-    <div class="chips" style="margin-bottom:14px">${abas.map(([k, n]) => `<button class="chip ${f === k ? 'ativo' : ''}" onclick="S.cache.abaArte='${k}';recarregar()">${n}</button>`).join('')}</div>
+    ${chips}
     ${barraFiltroArte({ artes: r.artes, filtro: fl, busca: b, aoFiltrar: 'filtrarFilaArte', idBusca: 'b-arte',
       vendedores: S.base?.vendedores || [], vendSel: vd, idVend: 'f-vend-arte', designers, desSel: des, idDes: 'f-des-arte' })}
     <p class="small muted">${r.total} arte(s)${b || vd || des ? ' no filtro' : ''}.</p>
@@ -661,20 +665,117 @@ rota('meus-pagamentos', async (_p, el) => {
       <div class="cartao-num"><span class="n num">${r.quantidade}</span><span class="muted small">Artes aprovadas</span></div>
     </div>
     <p class="small muted">Período de ${data(r.de)} a ${data(r.ate)}. Conta a arte feita pelo designer quando ele entrega o arquivo pronto para impressão.</p>
-    ${sem.length ? sem.map(s => `
+    ${htmlSemanasPag(r, !soPainelArte()) || '<div class="vazio">Nenhuma arte aprovada no período.</div>'}`;
+  ligarPagArte(el, sem);
+});
+// semanas de pagamento (uma caixa por semana e designer), usadas no "Meus pagamentos" e no detalhe da aba do Diretor
+function htmlSemanasPag(r, comNome) {
+  return (r.semanas || []).map(s => `
       <div class="painel">
-        <div class="painel-cab"><h2 style="margin:0">Semana de ${data(s.semana)} ${soPainelArte() ? '' : tagPessoa(s.designer_nome, (S.base?.designers || []).find(d => d.id === s.designer_id)?.cor)}</h2>
+        <div class="painel-cab"><h2 style="margin:0">Semana de ${data(s.semana)} ${comNome ? tagPessoa(s.designer_nome, (S.base?.designers || []).find(d => d.id === s.designer_id)?.cor) : ''}</h2>
           <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${situacaoPagArte(s)}<b class="num">${brl(s.total)}</b></span></div>
         ${s.conta && Number(s.conta.auto_ajuste) ? `<p class="small muted" style="margin:0 0 8px">A pagar nesta semana: <b class="num">${brl(s.conta.valor)}</b> (${Number(s.conta.auto_ajuste) < 0 ? 'desconto' : 'acréscimo'} de ${brl(Math.abs(s.conta.auto_ajuste))} de uma semana já paga).</p>` : ''}
         <div class="tabela-wrap"><table><thead><tr><th>Pedido</th><th>Item</th><th>Tipo</th><th class="dir">Valor</th><th>Arquivo pronto em</th></tr></thead>
           <tbody>${(r.artes || []).filter(a => (!s.designer_id || a.designer_id === s.designer_id) && String(a.aprovada_em).slice(0, 10) >= String(s.semana) && String(a.aprovada_em).slice(0, 10) <= addDiasISO(s.semana, 6))
             .map(a => `<tr><td><b>${esc(a.pedido_numero)}</b></td><td>${esc(a.item_descricao)}${a.modelos_total > 1 ? `<div class="small muted">Modelo ${esc(a.modelo_num)} de ${esc(a.modelos_total)}${a.modelo_nome ? ' · ' + esc(a.modelo_nome) : ''}</div>` : ''}</td><td>${esc(a.tipo_nome)}</td>
               <td class="dir num">${brl(a.valor)}</td><td class="small">${dataHora(a.aprovada_em)}</td></tr>`).join('')}</tbody></table></div>
-      </div>`).join('') : '<div class="vazio">Nenhuma arte aprovada no período.</div>'}`;
-  S.pagArte = Object.fromEntries(sem.filter(s => s.conta).map(s => [s.conta.id, s]));
-  el.querySelectorAll('[data-pag-arte]').forEach(b => b.onclick = () => marcarPagArte(S.pagArte[b.dataset.pagArte], false));
-  el.querySelectorAll('[data-desf-arte]').forEach(b => b.onclick = () => marcarPagArte(S.pagArte[b.dataset.desfArte], true));
-});
+      </div>`).join('');
+}
+function ligarPagArte(box, sem) {
+  S.pagArte = Object.assign(S.pagArte || {}, Object.fromEntries((sem || []).filter(s => s.conta).map(s => [s.conta.id, s])));
+  box.querySelectorAll('[data-pag-arte]').forEach(b => b.onclick = () => marcarPagArte(S.pagArte[b.dataset.pagArte], false));
+  box.querySelectorAll('[data-desf-arte]').forEach(b => b.onclick = () => marcarPagArte(S.pagArte[b.dataset.desfArte], true));
+}
+
+/* ---------- Pagamento dos designers: visão do Diretor por designer (Ajustes das telas Parte 4, D239, D240) ---------- */
+const nomeMesArte = iso => { const [a, m] = String(iso).slice(0, 7).split('-').map(Number); return ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][m - 1] + ' de ' + a; };
+// comparação com o mês passado inteiro (D236): "+3" / "−R$ 12,00", ou nada quando igual
+function difMesArte(atual, ant, dinheiro) {
+  const d = Number(atual || 0) - Number(ant || 0);
+  if (!d) return '<span class="small muted">igual ao mês passado</span>';
+  const t = (d > 0 ? '+' : '−') + (dinheiro ? brl(Math.abs(d)) : Math.abs(d));
+  return `<span class="small muted">${esc(t)} vs. mês passado</span>`;
+}
+async function abaDesignersArte(el, chips) {
+  const mes = S.cache.mesDesigners || (S.cache.mesDesigners = hoje().slice(0, 7));
+  const r = await api('artes_designers', { mes: mes + '-01' });
+  const abertos = S.cache.desAberto || (S.cache.desAberto = {});
+  const linha = (x) => {
+    const ab = !!abertos[x.id], atr = Number(x.atrasadas) > 0;
+    return `<tbody class="pre-grupo">
+      <tr class="pre-linha ${ab ? 'aberta' : ''}" data-abrir="${esc(x.id)}" style="--prio:${atr ? 'var(--vermelho)' : 'var(--linha)'}" title="Clique para ver os detalhes">
+        <td>${tagPessoa(x.nome, x.cor)}</td>
+        <td class="dir"><b class="num">${esc(x.prontas)}</b><div>${difMesArte(x.prontas, x.prontas_ant)}</div></td>
+        <td class="dir"><b class="num">${brl(x.valor)}</b><div>${difMesArte(x.valor, x.valor_ant, true)}</div></td>
+        <td class="dir num">${esc(x.em_andamento)}</td>
+        <td class="dir num" style="${atr ? 'color:var(--vermelho);font-weight:600' : ''}">${esc(x.atrasadas)}</td>
+        <td class="dir"><span class="seta">›</span></td>
+      </tr>
+      <tr class="pre-det" ${ab ? '' : 'hidden'}><td colspan="6"><div data-det-des="${esc(x.id)}"><div class="small muted">Carregando…</div></div></td></tr>
+    </tbody>`;
+  };
+  const sd = r.sem_designer || {}, abSd = !!abertos.sem;
+  const linhaSem = Number(sd.em_andamento) ? `<tbody class="pre-grupo">
+      <tr class="pre-linha ${abSd ? 'aberta' : ''}" data-abrir="sem" style="--prio:${Number(sd.atrasadas) ? 'var(--vermelho)' : 'var(--linha)'}" title="Clique para ver as artes">
+        <td><b>Sem designer</b><div class="small muted">esperando a escolha do designer</div></td>
+        <td class="dir muted">—</td><td class="dir muted">—</td>
+        <td class="dir num">${esc(sd.em_andamento)}</td>
+        <td class="dir num" style="${Number(sd.atrasadas) ? 'color:var(--vermelho);font-weight:600' : ''}">${esc(sd.atrasadas)}</td>
+        <td class="dir"><span class="seta">›</span></td>
+      </tr>
+      <tr class="pre-det" ${abSd ? '' : 'hidden'}><td colspan="6"><div data-det-des="sem"><div class="small muted">Carregando…</div></div></td></tr>
+    </tbody>` : '';
+  const ds = r.designers || [];
+  el.innerHTML = `${chips}
+    <div class="painel">
+      <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-bottom:10px">
+        <label class="campo" style="max-width:200px;margin:0">Mês<input type="month" id="des-mes" value="${esc(mes)}" max="${esc(hoje().slice(0, 7))}"></label>
+        <p class="small muted" style="margin:0 0 6px">Artes com o arquivo pronto em ${esc(nomeMesArte(r.mes))}, comparadas com o mês passado inteiro. "Em andamento" e "Atrasadas" são de agora.</p>
+      </div>
+      ${ds.length || linhaSem ? `<div class="tabela-wrap"><table class="tab-pre tab-abre" data-abre="desAberto"><thead><tr><th>Designer</th><th class="dir">Artes prontas</th><th class="dir">Valor ganho</th><th class="dir">Em andamento</th><th class="dir">Atrasadas</th><th></th></tr></thead>
+        ${ds.map(linha).join('')}${linhaSem}</table></div>` : '<div class="vazio">Nenhum designer cadastrado.</div>'}
+    </div>`;
+  $('#des-mes').onchange = e => { if (e.target.value) { S.cache.mesDesigners = e.target.value; recarregar(); } };
+  ligarLinhasQueAbrem(el);
+  // o detalhe só é buscado quando a linha abre (e de novo para as que já estavam abertas)
+  const carregar = id => id === 'sem' ? detalheSemDesigner(el) : detalheDesigner(el, ds.find(d => d.id === id), r);
+  el.querySelectorAll('tr.pre-linha[data-abrir]').forEach(tr => {
+    if (abertos[tr.dataset.abrir]) carregar(tr.dataset.abrir);
+    // este clique chega antes do da tabela (que abre e fecha): sem "aberta" ainda = vai abrir
+    tr.addEventListener('click', e => { if (e.target.closest('a,button,input,select,label')) return; if (!tr.classList.contains('aberta')) carregar(tr.dataset.abrir); });
+  });
+}
+async function detalheDesigner(el, x, r) {
+  const box = el.querySelector(`[data-det-des="${CSS.escape(x.id)}"]`); if (!box) return;
+  // semanas completas: da segunda-feira da semana do dia 1 até o fim do mês
+  const ini = new Date(r.mes + 'T12:00:00'), seg = addDiasISO(r.mes, -((ini.getDay() + 6) % 7));
+  let p; try { p = await api('artes_pagamentos', { designer_id: x.id, de: seg, ate: r.ate }, true); } catch (e) { box.innerHTML = `<div class="small" style="color:var(--vermelho)">${esc(e.message)}</div>`; return; }
+  const tipos = x.por_tipo || [];
+  box.innerHTML = `<div class="pre-caixa" style="grid-template-columns:1fr">
+    <div class="small">
+      <b>Tempo médio do designer:</b> ${x.seg_designer_medio != null ? esc(tempoCurto(x.seg_designer_medio)) : '—'}
+      · <b>Espera média do cliente:</b> ${x.seg_cliente_medio != null ? esc(tempoCurto(x.seg_cliente_medio)) : '—'}
+      <span class="muted">(artes prontas em ${esc(nomeMesArte(r.mes))})</span>
+    </div>
+    ${tipos.length ? `<div class="tabela-wrap"><table><thead><tr><th>Tipo de arte</th><th class="dir">Artes</th><th class="dir">Valor</th></tr></thead>
+      <tbody>${tipos.map(t => `<tr><td>${esc(t.nome)}</td><td class="dir num">${esc(t.qtd)}</td><td class="dir num">${brl(t.valor)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="small muted">Nenhuma arte pronta neste mês.</div>'}
+    <div><div class="small muted" style="margin-bottom:6px">Semanas de pagamento que tocam ${esc(nomeMesArte(r.mes))} (a semana inteira, de segunda a domingo):</div>
+      ${htmlSemanasPag(p, false) || '<div class="small muted">Nenhuma semana com pagamento neste mês.</div>'}</div>
+    <div class="small"><a href="#/arte" onclick="S.cache.abaArte='em_andamento';S.cache.desArte='${esc(x.id)}'">Ver as artes em andamento de ${esc(x.nome)}</a></div>
+  </div>`;
+  ligarPagArte(box, p.semanas);
+}
+async function detalheSemDesigner(el) {
+  const box = el.querySelector('[data-det-des="sem"]'); if (!box) return;
+  let r; try { r = await api('listar_artes', { situacao: 'em_andamento', sem_designer: true, limite: 100 }, true); } catch (e) { box.innerHTML = `<div class="small" style="color:var(--vermelho)">${esc(e.message)}</div>`; return; }
+  const a = r.artes || [];
+  box.innerHTML = a.length ? `<div class="pre-caixa" style="grid-template-columns:1fr"><div class="tabela-wrap"><table><thead><tr><th>Pedido</th><th>Item</th><th>Vendedor</th><th>Entrega</th></tr></thead>
+    <tbody>${a.map(x => `<tr><td><a href="#/arte-pedido/${esc(x.pedido_id)}"><b>${esc(x.pedido_numero)}</b></a><div class="small muted">${esc(x.cliente_nome || '')}</div></td>
+      <td>${esc(x.item_descricao)}</td><td class="small">${esc(x.vendedor_nome || '')}</td>
+      <td class="num small" style="${x.entrega_atrasada ? 'color:var(--vermelho);font-weight:600' : ''}">${data(x.data_prevista_entrega)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="small muted">Abra o pedido e escolha o designer no bloco Artes.</div></div>`
+    : '<div class="small muted">Nenhuma arte sem designer.</div>';
+}
 // situação do pagamento da semana (conta a pagar automática, Parte 1D): o financeiro marca aqui ou em Contas a pagar
 function situacaoPagArte(s) {
   const c = s.conta; if (!c) return '';

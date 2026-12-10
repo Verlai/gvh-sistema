@@ -330,7 +330,6 @@ function itensMenu() {
   if (podeCadastrarFornecedor()) m.push(['#/regras-fornecedor', 'Regras de fornecedor']);
   if (pode('gerencia_cadastros')) m.push(['#/feriados', 'Feriados']);
   if (pode('gerencia_usuarios') || pode('edita_financeiro')) m.push(['#/usuarios', 'Usuários']);
-  if (S.perm.gerencia_artes) m.push(['#/meus-pagamentos', 'Pagamentos das artes']);
   return m;
 }
 function montarMenu() {

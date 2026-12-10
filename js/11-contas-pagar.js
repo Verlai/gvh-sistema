@@ -18,7 +18,7 @@ const fmtLinha = l => { const d = soDigitos(l);
 const seloRepete = (c, longo) => c.parcelas ? badge(`Parcela ${c.parcela}/${c.parcelas}`, 'b-azul') : c.recorrente ? badge(longo ? 'Repete todo mês' : 'Mensal', 'b-azul') : '';
 // contas calculadas pelo sistema (Parte 1D, D191): comissão do mês e artes da semana
 // Parte 1E (D195–D197): salário do usuário (automático) e adiantamento (conta própria, cancelável, ligada ao salário do mês)
-const AUTO_CP = { comissao: ['Comissão', '#/comissoes', 'Comissões'], designer: ['Designer', '#/meus-pagamentos', 'Pagamentos das artes'],
+const AUTO_CP = { comissao: ['Comissão', '#/comissoes', 'Comissões'], designer: ['Designer', '#/arte', 'Arte › Pagamento dos designers'],   // aba do Diretor na tela Arte (D239)
                   salario: ['Salário', '#/usuarios', 'cadastro do usuário'] };
 const eAutoCP = c => !!AUTO_CP[c.origem];
 const seloAuto = c => eAutoCP(c) ? badge(AUTO_CP[c.origem][0], 'b-digital') : c.origem === 'adiantamento' ? badge('Adiantamento', 'b-digital') : '';
@@ -234,7 +234,7 @@ rota('contas-pagar', async (_p, el) => {
         Nada é apagado: cancelar guarda o motivo.
         <b>Contas por e-mail:</b> marque o e-mail com o marcador "Contas a pagar" no Gmail da diretoria@. Às 7h dos dias úteis (ou em "Ler e-mails agora") o sistema lê o boleto, lança a conta (ou põe o boleto na conta que já existe) e guarda o PDF no Drive; a conta fica "A confirmar", fora dos totais, e chega uma tarefa para o João Carlos confirmar. Se o extrato mostrar o pagamento antes, ela se confirma sozinha.
         O arquivo da conta (boleto, nota) vai para o Drive compartilhado das contas a pagar, na pasta do mês do vencimento, com data, nome e valor no nome; trocar manda o antigo para a lixeira do Drive. Ao anexar, o sistema confere se o boleto é desta conta (data e valor). Boleto com senha: escreva a senha na conta; a próxima parcela já nasce com ela.<br>
-        <b>Comissão</b> (de cada vendedor, vence no 5º dia útil do mês seguinte) e <b>Designer</b> (artes prontas de segunda a domingo, vence na terça seguinte) entram sozinhas, com o valor das telas Comissões e Pagamentos das artes, e não são editadas aqui.
+        <b>Comissão</b> (de cada vendedor, vence no 5º dia útil do mês seguinte) e <b>Designer</b> (artes prontas de segunda a domingo, vence na terça seguinte) entram sozinhas, com o valor das telas Comissões e Arte › Pagamento dos designers, e não são editadas aqui.
         Ficam "previstas" até o mês ou a semana terminar. Pagar aqui marca na outra tela (e o contrário). Se o valor de um período já pago mudar, a diferença entra na conta seguinte da pessoa.
         Para a baixa automática do Pix, preencha o CPF/CNPJ do vendedor ou do designer em "Quem recebe".<br>
         <b>Salário</b> dos usuários: cadastre em <a href="#/usuarios">Usuários</a> (bloco "Salário"). A conta nasce todo mês, vence no dia combinado (se cair em fim de semana ou feriado, no dia útil anterior) e mostra o valor líquido:
@@ -313,7 +313,7 @@ function verContaPagar(id) {
     ${c.origem === 'salario' ? `<p class="small muted" style="margin:0 0 10px">Salário calculado pelo sistema a partir do bloco "Salário" no <a href="${rotaAuto}">${esc(telaAuto)}</a>:
       salário − adiantamentos − descontos. O valor muda sozinho quando um adiantamento ou desconto é lançado ou cancelado. Para mudar o salário ou lançar adiantamento e desconto, abra a pessoa em Usuários.</p>`
       : c.origem === 'adiantamento' ? `<p class="small muted" style="margin:0 0 10px">Adiantamento de salário. Já está descontado do salário do mês. Se cancelar, o valor volta para o salário.</p>`
-      : auto ? `<p class="small muted" style="margin:0 0 10px">Calculada pelo sistema a partir da tela <a href="${rotaAuto}">${esc(telaAuto)}</a>: o valor muda sozinho quando ${c.origem === 'comissao' ? 'a comissão do mês muda' : 'as artes da semana mudam'}.
+      : auto ? `<p class="small muted" style="margin:0 0 10px">Calculada pelo sistema a partir da tela <a href="${rotaAuto}"${c.origem === 'designer' ? ` onclick="S.cache.abaArte='designers'"` : ''}>${esc(telaAuto)}</a>: o valor muda sozinho quando ${c.origem === 'comissao' ? 'a comissão do mês muda' : 'as artes da semana mudam'}.
       ${c.situacao === 'prevista' ? (c.origem === 'comissao' ? 'Fica "prevista" até o mês terminar.' : 'Fica "prevista" até o domingo.') : ''}
       Marcar como paga aqui marca também na outra tela (e o contrário).</p>` : ''}
     <table><tbody>
