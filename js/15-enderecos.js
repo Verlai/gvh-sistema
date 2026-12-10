@@ -62,23 +62,32 @@ const seloPonto = e => e.lat != null && e.lat !== ''
   ? '<span class="small" title="Ponto no mapa encontrado">📍 no mapa</span>'
   : '<span class="small muted" title="Ao salvar, o sistema tenta achar o ponto no mapa">sem ponto no mapa</span>';
 
-/* Lista de endereços do cliente (janela do cliente). Resumo por endereço; um aberto por vez (princípio 11). */
+/* Lista de endereços do cliente (janela do cliente). Resumo por endereço; um aberto por vez (princípio 11).
+   (10/12, pedido do dono) Busca do Google primeiro; depois de escolher, só aparecem os campos que faltam (e o complemento).
+   "Corrigir à mão" mostra todos. Sem Google, todos os campos aparecem como antes. */
+let googleOk = null;   // null = ainda não sabe; true/false depois da primeira tentativa
 function editorEnderecos(caixa, inicial, podeEditar) {
   const dis = podeEditar ? '' : 'disabled';
+  // 'todos' | 'nenhum' (só a busca) | 'faltam' (resumo + campos vazios + complemento)
+  const modo = e => !podeEditar || e._manual || googleOk === false ? 'todos'
+    : endVazio(e) ? 'nenhum' : (e.lat == null || e.lat === '') ? 'todos' : 'faltam';
+  const mostra = (e, f) => { const m = modo(e); return m === 'todos' || (m === 'faltam' && (f === 'complemento' || !String(e[f] || '').trim())); };
   let lista = (inicial || []).map(e => ({ ...e, telefone: e.telefone ? fmtTel(e.telefone) : '' }));
   if (!lista.length) lista.push({ nome: 'Principal', cobranca: true, entrega: true });
   let aberto = lista.length === 1 ? 0 : -1;
   const linha = (e, k) => `<div class="end-linha clicavel" data-end-abrir="${k}" title="Clique para ver e editar">
       <b>${esc(e.nome || 'Endereço ' + (k + 1))}</b> ${e.cobranca ? badge('Cobrança', 'b-azul') : ''} ${e.entrega ? badge('Entrega', 'b-verde') : ''}
       <span class="small muted cortar">${esc(enderecoCliente(e) || 'sem endereço')}</span> ${endVazio(e) ? '' : seloPonto(e)}<span class="seta">›</span></div>`;
-  const inp = (e, f, rot, extra = '', estilo = '') => `<label class="campo" ${estilo}>${rot}<input type="text" data-f="${f}" value="${esc(e[f] ?? '')}" ${extra} ${dis}></label>`;
+  const inp = (e, f, rot, extra = '', estilo = '') => `<label class="campo" ${estilo} ${CAMPOS_END.includes(f) && !mostra(e, f) ? 'hidden' : ''}>${rot}<input type="text" data-f="${f}" value="${esc(e[f] ?? '')}" ${extra} ${dis}></label>`;
   const cartao = (e, k) => `<div class="end-card" data-k="${k}">
       <div class="grade g3">
         ${inp(e, 'nome', 'Nome do endereço', 'placeholder="Ex.: Matriz, Filial Centro" maxlength="80"')}
         <label class="check" style="align-self:end;padding-bottom:9px"><input type="checkbox" data-f="cobranca" ${e.cobranca ? 'checked' : ''} ${dis}> Cobrança</label>
         <label class="check" style="align-self:end;padding-bottom:9px"><input type="checkbox" data-f="entrega" ${e.entrega ? 'checked' : ''} ${dis}> Entrega</label>
-        <div class="campo" style="grid-column:1/-1" data-gbusca-l hidden>Buscar o endereço no mapa<div data-gbusca></div>
-          <span class="small muted">Digite e escolha na lista: o endereço e o ponto no mapa se preenchem sozinhos. Depois confira o número e o complemento.</span></div>
+        <div class="campo" style="grid-column:1/-1" data-gbusca-l ${googleOk && podeEditar ? '' : 'hidden'}>Buscar o endereço no mapa<div data-gbusca></div>
+          <span class="small muted">Digite e escolha na lista: o endereço e o ponto no mapa se preenchem sozinhos.</span></div>
+        ${modo(e) === 'faltam' ? `<div class="small" style="grid-column:1/-1">📍 ${esc(enderecoCliente(e))} · <button type="button" class="btn link peq" data-end-manual>Corrigir à mão</button>${CAMPOS_END.some(f => f !== 'complemento' && mostra(e, f)) ? '<div class="muted">Preencha o que falta abaixo.</div>' : ''}</div>` : ''}
+        ${modo(e) === 'nenhum' && podeEditar ? `<div class="small" style="grid-column:1/-1"><button type="button" class="btn link peq" data-end-manual>Não achou? Preencher à mão</button></div>` : ''}
         ${inp(e, 'cep', 'CEP', 'maxlength="9" inputmode="numeric"')}${inp(e, 'logradouro', 'Rua / avenida', '', 'style="grid-column:span 2"')}
         ${inp(e, 'numero', 'Número')}${inp(e, 'complemento', 'Complemento')}${inp(e, 'bairro', 'Bairro')}
         ${inp(e, 'cidade', 'Cidade')}${inp(e, 'uf', 'UF', 'maxlength="2" style="text-transform:uppercase"')}
@@ -116,6 +125,7 @@ function editorEnderecos(caixa, inicial, podeEditar) {
           const el = card.querySelector(`[data-f="${k}"]`); if (v && el && !el.value.trim()) { el.value = v; e[k] = v; } });
       } catch {}
     };
+    const manual = card.querySelector('[data-end-manual]'); if (manual) manual.onclick = () => { e._manual = true; desenhar(); };
     const fechar = card.querySelector('[data-end-fechar]'); if (fechar) fechar.onclick = () => { aberto = -1; desenhar(); };
     const rm = card.querySelector('[data-end-rm]');
     if (rm) rm.onclick = () => {
@@ -128,9 +138,12 @@ function editorEnderecos(caixa, inicial, podeEditar) {
       // o endereço escolhido substitui o anterior inteiro (menos o complemento); sem número, o cursor vai para o Número
       Object.assign(e, { cep: g.cep.replace(/^(\d{5})(\d{3})$/, '$1-$2'), logradouro: g.logradouro, numero: g.numero, bairro: g.bairro,
         cidade: g.cidade, uf: g.uf, lat: g.lat, lng: g.lng, place_id: g.place_id });
-      desenhar();
+      e._manual = false; desenhar();
       const n = caixa.querySelector('[data-f="numero"]'); if (n && !n.value) n.focus();
-    }).then(ok => { const l = card.querySelector('[data-gbusca-l]'); if (ok && l) l.hidden = false; });
+    }).then(ok => {
+      const antes = googleOk; googleOk = ok;
+      if (antes !== ok) desenhar();   // primeira resposta do Google: mostra a busca (ou, sem Google, todos os campos)
+    });
   };
   desenhar();
   return {

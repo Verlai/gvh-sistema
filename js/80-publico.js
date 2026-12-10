@@ -421,14 +421,15 @@ function formularioCadastro(alvo, { textoBotao = 'Enviar cadastro', extraHtml = 
           <label class="c3">E-mail ${ob}<input type="email" name="email" autocomplete="email"></label>
           <label class="c3">Instagram<input type="text" name="instagram" placeholder="@perfil"></label>
           <div class="sec">Endereço</div>
-          <div data-gbusca-l style="display:none;grid-column:span 6"><label>Buscar o endereço<div data-gbusca></div></label><div class="dica">Digite e escolha na lista: o resto se preenche sozinho. Depois confira o número e o complemento.</div></div>
-          <label class="c2">CEP ${ob}<input type="text" name="cep" maxlength="9" inputmode="numeric" autocomplete="postal-code"><div class="dica" data-dica="cep"></div></label>
-          <label class="c4">Endereço (rua, avenida) ${ob}<input type="text" name="logradouro" autocomplete="address-line1"></label>
-          <label class="c1">Número ${ob}<input type="text" name="numero"></label>
-          <label class="c2">Complemento<input type="text" name="complemento" autocomplete="address-line2"></label>
-          <label class="c3">Bairro ${ob}<input type="text" name="bairro"></label>
-          <label class="c4">Cidade ${ob}<input type="text" name="cidade" autocomplete="address-level2"></label>
-          <label class="c2">UF ${ob}<input type="text" name="uf" maxlength="2" style="text-transform:uppercase" autocomplete="address-level1"></label>
+          <div data-gbusca-l style="display:none;grid-column:span 6"><label>Buscar o endereço<div data-gbusca></div></label><div class="dica">Digite e escolha na lista: o resto se preenche sozinho.</div></div>
+          <div data-end-resumo style="display:none;grid-column:span 6;font-size:14px;margin-top:8px"></div>
+          <label class="c2" data-endf="cep">CEP ${ob}<input type="text" name="cep" maxlength="9" inputmode="numeric" autocomplete="postal-code"><div class="dica" data-dica="cep"></div></label>
+          <label class="c4" data-endf="logradouro">Endereço (rua, avenida) ${ob}<input type="text" name="logradouro" autocomplete="address-line1"></label>
+          <label class="c1" data-endf="numero">Número ${ob}<input type="text" name="numero"></label>
+          <label class="c2" data-endf="complemento">Complemento<input type="text" name="complemento" autocomplete="address-line2"></label>
+          <label class="c3" data-endf="bairro">Bairro ${ob}<input type="text" name="bairro"></label>
+          <label class="c4" data-endf="cidade">Cidade ${ob}<input type="text" name="cidade" autocomplete="address-level2"></label>
+          <label class="c2" data-endf="uf">UF ${ob}<input type="text" name="uf" maxlength="2" style="text-transform:uppercase" autocomplete="address-level1"></label>
           ${extraHtml}
           <label class="chk" style="margin-top:22px"><input type="checkbox" name="lgpd"> <span>Autorizo a Gráfica Venda Hoje a usar estes dados para orçamentos, pedidos, entregas, emissão de nota fiscal e contato comercial, conforme a Lei Geral de Proteção de Dados (LGPD). ${ob}</span></label>
           <div class="erro" data-erro style="grid-column:span 6"></div>
@@ -471,15 +472,28 @@ function formularioCadastro(alvo, { textoBotao = 'Enviar cadastro', extraHtml = 
       preencher('logradouro', j.street); preencher('bairro', j.neighborhood); preencher('cidade', j.city); preencher('uf', j.state);
       if (!F.numero.value) F.numero.focus(); } catch {}
   };
-  // (D246) busca do Google: preenche o endereço e guarda o ponto no mapa; mexer na rua, número, CEP ou cidade tira o ponto
-  let ponto = null;
+  // (D246) busca do Google: preenche o endereço e guarda o ponto no mapa; mexer na rua, número, CEP ou cidade tira o ponto.
+  // (10/12) a busca vem primeiro; depois de escolher, só aparecem os campos que faltam (e o complemento). Sem Google, todos.
+  let ponto = null, gOk = null, manual = false;
+  const CAMPOS_PUB = ['cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
+  const mostrarCampos = () => {
+    const todos = gOk === false || manual, res = alvo.querySelector('[data-end-resumo]');
+    CAMPOS_PUB.forEach(n => { const l = alvo.querySelector(`[data-endf="${n}"]`);
+      l.style.display = todos || (ponto && (n === 'complemento' || !F[n].value.trim())) ? '' : 'none'; });
+    res.style.display = todos ? 'none' : '';
+    res.innerHTML = todos ? '' : ponto
+      ? `📍 ${esc([F.logradouro.value && F.logradouro.value + (F.numero.value ? ', ' + F.numero.value : ''), F.bairro.value, F.cidade.value && F.cidade.value + '/' + F.uf.value, F.cep.value].filter(Boolean).join(' · '))} · <a href="#" data-manual>Corrigir à mão</a>`
+      : '<a href="#" data-manual>Não achou o endereço? Preencher à mão</a>';
+    const a = res.querySelector('[data-manual]'); if (a) a.onclick = ev => { ev.preventDefault(); manual = true; mostrarCampos(); };
+  };
   ['cep', 'logradouro', 'numero', 'cidade'].forEach(n => F[n].addEventListener('input', () => { ponto = null; }));
   montarBuscaGoogle(alvo.querySelector('[data-gbusca]'), g => {
     [['cep', g.cep.replace(/^(\d{5})(\d{3})$/, '$1-$2')], ['logradouro', g.logradouro], ['numero', g.numero], ['bairro', g.bairro], ['cidade', g.cidade], ['uf', g.uf]]
       .forEach(([n, v]) => { F[n].value = v || ''; });
-    ponto = { lat: g.lat, lng: g.lng, place_id: g.place_id }; dica('cep', '');
+    ponto = { lat: g.lat, lng: g.lng, place_id: g.place_id }; dica('cep', ''); manual = false; mostrarCampos();
     if (!F.numero.value) F.numero.focus();
-  }).then(ok => { if (ok) alvo.querySelector('[data-gbusca-l]').style.display = ''; });
+  }).then(ok => { gOk = ok; if (ok) alvo.querySelector('[data-gbusca-l]').style.display = ''; mostrarCampos(); });
+  mostrarCampos();
   F.aniversario.oninput = () => { let v = F.aniversario.value.replace(/\D/g, '').slice(0, 4); if (v.length > 2) v = v.slice(0, 2) + '/' + v.slice(2); F.aniversario.value = v; };
   F.telefone.onblur = () => { const d = F.telefone.value.replace(/\D/g, ''); if (d.length === 10 || d.length === 11) F.telefone.value = fmtTel('55' + d); };
   f.onsubmit = async e => {
@@ -489,7 +503,10 @@ function formularioCadastro(alvo, { textoBotao = 'Enviar cadastro', extraHtml = 
     const falta = [['nome', tipo === 'PJ' ? 'a razão social' : 'o nome completo'], ...(tipo === 'PJ' ? [['segmento', 'o ramo de atividade'], ['responsavel', 'o nome do responsável']] : [['aniversario', 'a data de aniversário']]),
       ['telefone', 'o telefone'], ['email', 'o e-mail'], ['cep', 'o CEP'], ['logradouro', 'o endereço'], ['numero', 'o número'], ['bairro', 'o bairro'], ['cidade', 'a cidade'], ['uf', 'a UF']]
       .find(([n]) => !String(dados[n] || '').trim());
-    if (falta) { F[falta[0]].focus(); return err(`Informe ${falta[1]}.`); }
+    if (falta) {
+      if (F[falta[0]].closest('label').style.display === 'none') { manual = true; mostrarCampos(); }   // campo escondido: mostra todos
+      F[falta[0]].focus(); return err(`Informe ${falta[1]}.`);
+    }
     if (!dados.lgpd) return err('Marque a autorização de uso dos dados (LGPD) para enviar.');
     const b = alvo.querySelector('[data-enviar]'); b.disabled = true; b.textContent = 'Enviando…'; err('');
     if (!ponto) ponto = await geocodificarEndereco(dados);   // sem Google, segue sem o ponto
