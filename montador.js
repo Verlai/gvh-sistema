@@ -501,7 +501,7 @@
         .mt-av.vermelho{background:var(--vermelho-bg);color:var(--vermelho)}.mt-av.amarelo{background:var(--ambar-bg);color:#7d520d}.mt-av.verde{background:var(--verde-bg);color:#007a61}
       </style>
       <div class="small" style="margin-bottom:8px">Gabarito: ${linhaGab}${linhaLados}</div>
-      ${teste ? `<div class="mt-av amarelo" style="margin:0 0 10px">O arquivo é conferido aqui na tela, contra o gabarito do item. <b>Nada é salvo nem enviado ao cliente${direto && direto.arte ? ', a não ser que você clique em "Usar este arquivo e enviar para a pré-impressão"' : ''}.</b></div>` : ''}
+      ${teste ? `<div class="mt-av amarelo" style="margin:0 0 10px">O arquivo é conferido aqui na tela, contra o gabarito do item. <b>Nada é salvo nem enviado ao cliente${direto && direto.arte ? ', a não ser que você clique em "Usar arte do cliente"' : ''}.</b></div>` : ''}
       <div class="campo" style="margin-bottom:10px;${teste ? 'display:none' : ''}">O que você está enviando ao cliente?
         <label class="caixa-linha" style="margin-top:6px"><input type="radio" name="mt-tipo" value="prova" checked>
           <span><b>Só a prova</b><br><span class="small muted">Depois que o cliente aprovar, você fecha o arquivo para impressão.</span></span></label>
@@ -527,7 +527,7 @@
         <input type="file" id="mt-arq" multiple accept=".pdf,application/pdf,image/jpeg,image/png,image/webp" style="display:none"></div>
       <div class="mt-pags" id="mt-pags"></div>
       <div id="mt-res"></div>`,
-      rodape: `<button class="btn" data-v style="margin-right:auto">Fechar</button>${teste ? (direto && direto.arte ? '<span class="small muted" id="mt-dst"></span><button class="btn prim" data-direto disabled>Usar este arquivo e enviar para a pré-impressão</button>' : '') : '<button class="btn prim" data-enviar disabled>Enviar prova ao cliente</button>'}` });
+      rodape: `<button class="btn" data-v style="margin-right:auto">Fechar</button>${teste ? (direto && direto.arte ? '<span class="small muted" id="mt-dst"></span><button class="btn prim" data-direto disabled>Usar arte do cliente</button>' : '') : '<button class="btn prim" data-enviar disabled>Enviar prova ao cliente</button>'}` });
     const $m = sel => m.el.querySelector(sel);
     $m('[data-v]').onclick = m.fechar;
     // item na digital: a folha montada só aparece quando o designer manda a arte pronta para impressão
@@ -668,7 +668,7 @@
           ${paginas.some(p => /^branco_/.test(p.papel)) ? '<div class="mt-av verde">Máscara de branco: fica no arquivo de impressão e não aparece na prova do cliente.</div>' : ''}
           ${(g.ordem || []).includes('faca') && !pFaca ? '<div class="mt-av amarelo">Este gabarito tem faca, mas nenhuma página foi marcada como <b>Faca</b>: o cliente não vai ver a linha de corte.</div>' : ''}
           ${(g.ordem || []).some(x => x.startsWith('verniz')) && !pVF && !pVV ? '<div class="mt-av amarelo">Este gabarito tem verniz, mas nenhuma página foi marcada como <b>Verniz</b>: o cliente não vai ver onde vai o verniz.</div>' : ''}
-          ${teste ? `<p class="small" style="margin:8px 0 0">${tamErrado ? `<b>O arquivo não está no tamanho ${g.modo === 'livre' ? 'informado' : 'do gabarito'}.</b>`+' Peça um novo arquivo ao cliente ou passe para o designer ajustar.' : avisos.length ? 'Confira os avisos acima antes de liberar.' : '<b>O arquivo está dentro do gabarito.</b>'}${!tamErrado && direto && direto.arte ? ' Se estiver tudo certo, use <b>"Usar este arquivo e enviar para a pré-impressão"</b>: a arte fica resolvida pelo vendedor, sem passar pelo designer.' : ''}</p>
+          ${teste ? `<p class="small" style="margin:8px 0 0">${tamErrado ? `<b>O arquivo não está no tamanho ${g.modo === 'livre' ? 'informado' : 'do gabarito'}.</b>`+' Peça um novo arquivo ao cliente ou passe para o designer ajustar.' : avisos.length ? 'Confira os avisos acima antes de liberar.' : '<b>O arquivo está dentro do gabarito.</b>'}${!tamErrado && direto && direto.arte ? ' Se estiver tudo certo, use <b>"Usar arte do cliente"</b>: a arte fica resolvida pelo vendedor, sem passar pelo designer.' : ''}</p>
             ${direto && !direto.arte && direto.motivo ? `<div class="mt-av amarelo">${esc(direto.motivo)}</div>` : ''}` : `<p class="small" style="margin:6px 0 0">A prova vai num <b>PDF só</b> com ${1 + (ve ? 1 : 0) + extras.length} ${1 + (ve ? 1 : 0) + extras.length === 1 ? 'página' : 'páginas'}: frente${ve ? ', verso' : ''}${extras.length ? ` e ${extras.length} ${extras.length === 1 ? 'outra página' : 'outras páginas'}` : ''}${pVF || pVV ? ', mais a máscara de verniz no fim (vira o brilho no link)' : ''}.</p>`}`;
         const figs = res.querySelectorAll('.mt-conf figure');
         figs[0].appendChild(confF); if (confV) figs[1].appendChild(confV);
@@ -718,7 +718,7 @@
         const r = await opts.aoUsar(direto.arte, arqs, conf, t => { if (st) st.textContent = t; });
         if (r) { m.fechar(); return; }
       } catch (e) { toast(e.message || 'Não foi possível enviar o arquivo.', true); }
-      enviando = false; bd.disabled = false; bd.textContent = 'Usar este arquivo e enviar para a pré-impressão'; if (st) st.textContent = '';
+      enviando = false; bd.disabled = false; bd.textContent = 'Usar arte do cliente'; if (st) st.textContent = '';
     };
     if (!teste) $m('[data-enviar]').onclick = async () => {
       if (enviando) return;

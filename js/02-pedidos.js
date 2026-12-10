@@ -177,7 +177,7 @@ rota('pedido', async (id, el) => {
           ${pode('ve_valores') ? '<th class="dir">Valor</th>' : ''}${pode('ve_custo') ? '<th class="dir">Custo</th>' : ''}<th></th></tr></thead>
         <tbody>${p.itens.map(i => `
           <tr>
-            <td class="dir num"><b>${num(i.quantidade)}</b></td>
+            <td class="dir num" style="white-space:nowrap"><b>${num(i.quantidade)}</b> <span class="small muted">un.</span></td>
             <td><b>${esc(i.descricao)}</b>${linkArte(i)}<div class="small muted">${[i.especificacao ? esc(i.especificacao) : '', i.categoria_nome ? '<span title="' + esc(i.categoria_nome) + '">' + esc(catCurta(i.categoria_nome)) + '</span>' : ''].filter(Boolean).join(' · ')}</div>
                 ${i.observacao ? `<div class="small" style="margin-top:4px"><span class="muted">Obs. interna:</span> ${esc(i.observacao)}</div>` : ''}${infoAcabamento(i)}
                 ${i.status === 'cancelado' && i.cancel_motivo ? `<div class="small" style="margin-top:4px;color:var(--vermelho)">Cancelado: ${esc(i.cancel_motivo)}</div>` : ''}

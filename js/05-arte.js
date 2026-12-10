@@ -77,7 +77,7 @@ async function copiarLinkProva(chave) {
 async function carregarMontador() {
   if (!window.abrirMontador) {
     carregandoMontador = carregandoMontador || new Promise((ok, falha) => {
-      const sc = document.createElement('script'); sc.src = 'montador.js?v=20261203c';
+      const sc = document.createElement('script'); sc.src = 'montador.js?v=20261210a';
       sc.onload = ok; sc.onerror = () => { carregandoMontador = null; falha(new Error('Não foi possível abrir o montador de provas. Atualize a página (Ctrl+F5).')); };
       document.head.appendChild(sc);
     });
@@ -87,10 +87,12 @@ async function carregarMontador() {
 }
 async function montarProva(arteId) { if (await carregarMontador()) window.abrirMontador(arteId); }
 // Vendedor (ou quem for) testa o arquivo do cliente contra o gabarito do item: só na tela, nada é salvo nem enviado
-async function testarArquivo(itemId) {
+// (10/12) arteId: o botão de cada modelo testa aquele modelo, então item com vários modelos também pode "Usar arte do cliente"
+async function testarArquivo(itemId, arteId) {
   const v = S.vistaAtual || {};
   const i = ((v.dados && v.dados.itens) || []).find(x => x.id === itemId);
   const a = (v.artes || []).find(x => x.item_id === itemId);
+  const escolhida = arteId ? (v.artes || []).find(x => x.id === arteId) : null;
   const item = i ? { item_descricao: i.descricao, urgencia: i.urgencia } : a ? { item_descricao: a.item_descricao, urgencia: a.urgencia } : null;
   if (!item) return toast('Item não encontrado. Atualize a tela.', true);
   // AR4 caminho direto: arquivo do cliente dentro do gabarito vai como arquivo para impressão
@@ -99,9 +101,10 @@ async function testarArquivo(itemId) {
   const podeVend = !pode('so_painel_arte') && (pode('cria_pedidos') || gerenciaArtes());
   let direto = null;
   if (podeVend && ITEM_NA_ARTE.includes(statusItem)) {
-    if (pend.length === 1) direto = { arte: pend[0], motivo: null };
-    else direto = { arte: null, motivo: pend.length > 1 ? 'Este item tem mais de uma arte em andamento: use o caminho normal (arte por arte).'
-                                                     : 'Este item não tem arte em andamento.' };
+    if (escolhida && pend.includes(escolhida)) direto = { arte: escolhida, motivo: null };
+    else if (pend.length === 1) direto = { arte: pend[0], motivo: null };
+    else direto = { arte: null, motivo: pend.length > 1 ? 'Este item tem mais de um modelo: use o botão "Testar arquivo do cliente" de cada modelo, no bloco Artes.'
+                                                     : 'Este item não tem arte em andamento: marque que ele precisa de arte para poder usar o arquivo do cliente.' };
     if (direto.arte && item.urgencia && item.urgencia.digital && item.urgencia.digital.digital)
       direto = { arte: null, motivo: 'Item na impressão digital: a folha montada (A4/SRA3) é feita pelo designer. Use o caminho normal.' };
   }
@@ -298,7 +301,7 @@ function passoArteAcoes(a, modo, podeMexer) {
   }
   if (a.item_id) mais.push(B('Conversa' + (a.ultima_mensagem_em ? ' •' : ''), `modalConversaArte('${id}')`));
   // testar o arquivo do cliente (abre o montador; dá para usar o arquivo como arte): à vista enquanto a arte está em andamento
-  if (!d && a.item_id) (naArte && !['pronta', 'resolvida_vendedor', 'cancelada'].includes(s) ? bot : mais).push(B('Testar arquivo do cliente', `testarArquivo('${a.item_id}')`));
+  if (!d && a.item_id) (naArte && !['pronta', 'resolvida_vendedor', 'cancelada'].includes(s) ? bot : mais).push(B('Testar arquivo do cliente', `testarArquivo('${a.item_id}','${id}')`));
   return { texto, bot, mais };
 }
 // Nome do modelo: o designer no modelo dele; vendedor/Diretor quando podem mexer na arte (o banco confere de novo)
