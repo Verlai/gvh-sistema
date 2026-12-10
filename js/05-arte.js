@@ -104,7 +104,7 @@ async function testarArquivo(itemId, arteId) {
     if (escolhida && pend.includes(escolhida)) direto = { arte: escolhida, motivo: null };
     else if (pend.length === 1) direto = { arte: pend[0], motivo: null };
     else direto = { arte: null, motivo: pend.length > 1 ? 'Este item tem mais de um modelo: use o botão "Testar arquivo do cliente" de cada modelo, no bloco Artes.'
-                                                     : 'Este item não tem arte em andamento: marque que ele precisa de arte para poder usar o arquivo do cliente.' };
+                                                     : 'Este item não tem arte em andamento: use "Criar arte" no bloco Artes para poder usar o arquivo do cliente.' };
     if (direto.arte && item.urgencia && item.urgencia.digital && item.urgencia.digital.digital)
       direto = { arte: null, motivo: 'Item na impressão digital: a folha montada (A4/SRA3) é feita pelo designer. Use o caminho normal.' };
   }
@@ -761,6 +761,7 @@ async function preencherArtesPedido(el, p) {
           <span><b>${esc(i.descricao)}</b> <span class="small muted">${num(i.quantidade)} un ·</span> ${i.sem_arte ? '<span class="small muted">não precisa de arte</span>' : '<span class="small muted">sem arte</span>'}</span>
           <span style="display:flex;gap:6px;flex-wrap:wrap">
             ${podeMexer && naArte && i.sem_arte ? `<button class="btn peq" onclick="alternarSemArte('${i.id}',false)">Precisa de arte</button>` : ''}
+            ${podeMexer && naArte && !i.sem_arte && p.status !== 'cancelado' ? `<button class="btn prim peq" onclick="criarArteItem('${i.id}')" title="O item está na etapa de arte sem nenhuma arte (ex.: voltou da pré-impressão)">Criar arte</button>` : ''}
             ${naArte ? `<button class="btn peq" onclick="testarArquivo('${i.id}')">Testar arquivo do cliente</button>` : ''}</span></div>`;
       const extra = podeMexer && naArte && p.status !== 'cancelado' ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
           <label class="small muted" title="Quantos modelos (artes diferentes) o item tem; cada um tem prova e aprovação próprias">Modelos <input type="number" min="1" max="20" value="${as.length}" style="width:64px" data-qtd-artes="${i.id}"></label>
@@ -798,6 +799,12 @@ function filaArteCliente(p) {
     rodape: '<button class="btn" data-v>Fechar</button>' });
   f.modal.el.querySelector('[data-v]').onclick = () => { S.cache.testarArte = null; f.modal.fechar(); };
   f.modal.el.querySelectorAll('[data-tac]').forEach(b => b.onclick = () => testarArquivo(b.dataset.tac));
+}
+// (10/12) item na etapa de arte sem nenhuma arte: cria 1 arte pendente (designer do pedido, se houver)
+async function criarArteItem(itemId) {
+  try { await api('item_qtd_artes', { item_id: itemId, qtd: 1 }); toast('Arte criada. Escolha o designer ou teste o arquivo do cliente.'); }
+  catch (e) { return; }
+  recarregar();
 }
 async function alternarSemArte(itemId, valor) {
   if (valor && !confirm('Marcar que este item não precisa de arte? Ele não aparece para o designer e não gera pagamento.')) return;

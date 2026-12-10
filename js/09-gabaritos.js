@@ -76,13 +76,15 @@ function devolverArtePreImpressao(c) {
             : c.gabarito_mudou ? `O gabarito mudou de "${c.gabarito_nome}" para "${c.gabarito_atual_nome}": ajuste o arquivo e feche de novo.` : '';
   const m = abrirModal({ titulo: 'Devolver a arte para o designer', corpo: `
     <p class="small" style="margin:0 0 8px">O item volta para a etapa de arte (<b>Aprovado pelo cliente · falta fechar o arquivo</b>). O designer recebe o aviso e envia o arquivo para impressão de novo; o arquivo antigo fica marcado como "Antigo". Se o pedido tem pagamento, o item volta sozinho para a pré-impressão quando ele fechar.</p>
+    <p class="small muted" style="margin:0 0 8px">Item sem arte pronta (ex.: foi para a pré-impressão sem arte): ele volta para <b>Arte pendente</b>, com uma arte nova.</p>
     <label class="campo">O que o designer precisa fazer *<textarea data-mot rows="3" maxlength="400">${esc(sug)}</textarea></label>`,
     rodape: '<button class="btn" data-v>Voltar</button><button class="btn perigo" data-s>Devolver</button>' });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   m.el.querySelector('[data-s]').onclick = async () => {
     const motivo = m.el.querySelector('[data-mot]').value.trim();
     if (!motivo) return toast('Escreva o que o designer precisa fazer.', true);
-    try { await api('arte_devolver_pre_impressao', { item_id: c.item_id, arte_id: c.arte_id, motivo }); m.fechar(); toast('Arte devolvida para o designer.'); recarregar(); } catch (e) {}
+    try { const r = await api('arte_devolver_pre_impressao', { item_id: c.item_id, arte_id: c.arte_id, motivo }); m.fechar();
+      toast(r && r.sem_arte_pronta ? 'O item voltou para Arte pendente.' : 'Arte devolvida para o designer.'); recarregar(); } catch (e) {}
   };
 }
 function badgeUrgencia(u, sempre) {
