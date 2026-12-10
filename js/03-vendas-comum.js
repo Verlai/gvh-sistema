@@ -807,13 +807,11 @@ async function modalCliente(id, aoSalvar, nomeInicial = '') {
         <label class="check" style="align-self:end;padding-bottom:9px"><input type="checkbox" name="telefone_whatsapp" ${c.telefone_whatsapp ? 'checked' : ''} ${dis}> É WhatsApp</label>
         <label class="check" style="align-self:end;padding-bottom:9px"><input type="checkbox" name="revenda" ${c.revenda ? 'checked' : ''} ${dis}> Revenda</label>
         ${campo('email', 'E-mail')}${campo('instagram', 'Instagram', 'placeholder="@perfil"')}
-        ${campo('cep', 'CEP')}${campo('logradouro', 'Endereço')}${campo('numero', 'Número')}
-        ${campo('complemento', 'Complemento')}${campo('bairro', 'Bairro')}${campo('cidade', 'Cidade')}
-        ${campo('uf', 'UF', 'maxlength="2"')}
         <label class="campo" style="grid-column:1/-1">Observação fixa do cliente <span class="muted">(uso interno — aparece em destaque em todos os pedidos deste cliente)</span><textarea name="observacoes" ${dis}>${esc(c.observacoes || '')}</textarea></label>
       </div>
       <datalist id="dl-seg">${(S.base?.segmentos || []).map(s => `<option value="${esc(s)}">`).join('')}</datalist>
     </form>
+    <div id="cli-ends" class="hidden"></div>
     <div id="cli-contatos" class="hidden"><div class="painel-cab" style="margin-bottom:6px"><h3>Contatos</h3>${podeEditar ? '<button type="button" class="btn peq" id="add-contato">Adicionar contato</button>' : ''}</div>
       <div id="contatos"></div></div>
     ${id ? '<div data-cli-cob></div><div data-cli-gab></div>' : ''}
@@ -828,10 +826,11 @@ async function modalCliente(id, aoSalvar, nomeInicial = '') {
     box.innerHTML = blocoExp('cli-gab-' + id, `<b>Gabaritos deste cliente</b> <span class="small muted">(${lista.length})</span>`,
       lista.map(({ gr, g }) => `<div class="small" style="padding:4px 0">${esc(gr.nome)} › <b>${esc(g.nome)}</b> · ${textoMedidas(g)} · ${esc(textoCondicao(g))}${g.arquivo_url ? ` · <a href="${esc(g.arquivo_url)}" target="_blank" rel="noopener">Abrir</a>` : ''}</div>`).join(''), false);
   }).catch(() => {});
+  const ends = editorEnderecos($('#cli-ends', m.el), c.enderecos, podeEditar);   // (D246) vários endereços: 15-enderecos.js
   let tipo = id && c.cpf_cnpj ? c.tipo_pessoa : null;
   const info = (txt, erro = false) => { const e = $('#doc-info', m.el); e.textContent = txt; e.style.color = erro ? 'var(--vermelho)' : ''; };
   const aplicarTipo = () => {
-    $('#cli-resto', m.el).classList.toggle('hidden', !tipo); $('#cli-contatos', m.el).classList.toggle('hidden', !tipo);
+    $('#cli-resto', m.el).classList.toggle('hidden', !tipo); $('#cli-contatos', m.el).classList.toggle('hidden', !tipo); $('#cli-ends', m.el).classList.toggle('hidden', !tipo);
     $$('[data-tipo]', m.el).forEach(e => e.classList.toggle('hidden', e.dataset.tipo !== tipo));
     $('#rot-nome', m.el).textContent = tipo === 'PJ' ? 'Razão social' : 'Nome';
     if (s) s.disabled = !tipo;
@@ -848,10 +847,10 @@ async function modalCliente(id, aoSalvar, nomeInicial = '') {
       cnpjBuscado = cnpj;
       const r = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`); if (!r.ok || cnpjBuscado !== cnpj) return; const j = await r.json();
       if (cnpjBuscado !== cnpj) return;
-      preencher('nome', j.razao_social); preencher('nome_fantasia', j.nome_fantasia); preencher('cep', j.cep);
-      preencher('logradouro', [j.descricao_tipo_de_logradouro, j.logradouro].filter(Boolean).join(' '));
-      preencher('numero', j.numero); preencher('complemento', j.complemento); preencher('bairro', j.bairro);
-      preencher('cidade', j.municipio); preencher('uf', j.uf); preencher('email', (j.email || '').toLowerCase());
+      preencher('nome', j.razao_social); preencher('nome_fantasia', j.nome_fantasia);
+      ends.preencherPrimeiro({ cep: j.cep, logradouro: [j.descricao_tipo_de_logradouro, j.logradouro].filter(Boolean).join(' '),
+        numero: j.numero, complemento: j.complemento, bairro: j.bairro, cidade: j.municipio, uf: j.uf });   // 15-enderecos.js
+      preencher('email', (j.email || '').toLowerCase());
       if (j.ddd_telefone_1) preencher('telefone', fmtTel('55' + j.ddd_telefone_1.replace(/\D/g, '')));
       toast('Dados preenchidos pela Receita. Confira antes de salvar.');
     } catch {}
@@ -877,11 +876,6 @@ async function modalCliente(id, aoSalvar, nomeInicial = '') {
       if (eraSemTipo) f.nome.focus();
     }, 250);
   };
-  f.cep.onblur = async () => {
-    const cep = f.cep.value.replace(/\D/g, ''); if (cep.length !== 8) return;
-    try { const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${cep}`); if (!r.ok) return; const j = await r.json();
-      preencher('logradouro', j.street); preencher('bairro', j.neighborhood); preencher('cidade', j.city); preencher('uf', j.state); } catch {}
-  };
   if (!id) setTimeout(() => { f.cpf_cnpj.focus(); if (ehDoc) f.cpf_cnpj.oninput(); }, 50);
 
   let contatos = (c.contatos || []).map(x => ({ ...x, whatsapp: fmtTel(x.whatsapp) }));
@@ -898,7 +892,11 @@ async function modalCliente(id, aoSalvar, nomeInicial = '') {
   if (s) s.onclick = async () => {
     const d = formDados(f); d.contatos = contatos; if (id) d.id = id;
     d.telefone_whatsapp = f.telefone_whatsapp.checked; d.revenda = f.revenda.checked;
+    s.disabled = true; d.enderecos = await ends.coletar().finally(() => { s.disabled = false; });
     const r = await api('salvar_cliente', d); m.fechar(); toast('Cliente salvo.');
+    // quem chamou (pedido, orçamento) recebe o endereço de entrega principal nos campos de antes
+    const ent = d.enderecos.find(e => e.entrega) || d.enderecos[0] || {};
+    CAMPOS_END.forEach(k => { d[k] = ent[k] || ''; });
     if (d.segmento && S.base?.segmentos && !S.base.segmentos.some(x => x.toLowerCase() === d.segmento.trim().toLowerCase())) S.base.segmentos.push(d.segmento.trim());
     if (aoSalvar) aoSalvar({ ...d, id: r.id, cpf_cnpj: soDoc(d.cpf_cnpj), tipo_pessoa: tipo });
   };

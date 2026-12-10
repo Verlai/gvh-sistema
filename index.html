@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://zvcvdfkumjlvwqjdbiiw.supabase.co; connect-src https://gvh-n8n.kjb64n.easypanel.host https://brasilapi.com.br https://zvcvdfkumjlvwqjdbiiw.supabase.co wss://zvcvdfkumjlvwqjdbiiw.supabase.co https://www.googleapis.com; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://maps.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://zvcvdfkumjlvwqjdbiiw.supabase.co https://maps.gstatic.com https://maps.googleapis.com; connect-src https://gvh-n8n.kjb64n.easypanel.host https://brasilapi.com.br https://zvcvdfkumjlvwqjdbiiw.supabase.co wss://zvcvdfkumjlvwqjdbiiw.supabase.co https://www.googleapis.com https://maps.googleapis.com https://places.googleapis.com; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; form-action 'self'">
 <title>GVH · Sistema de Pedidos</title>
 <link rel="icon" type="image/png" href="data:image/png;base64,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">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/estilo.css?v=20261210f">
+<link rel="stylesheet" href="css/estilo.css?v=20261210g">
 </head>
 <body>
 <div id="tela-login" class="hidden">
@@ -50,21 +50,22 @@
 <div id="carregando" class="carregando hidden"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="js/01-nucleo.js?v=20261210f" defer></script>
-<script src="js/02-pedidos.js?v=20261210f" defer></script>
-<script src="js/03-vendas-comum.js?v=20261210f" defer></script>
-<script src="js/04-orcamentos.js?v=20261210f" defer></script>
-<script src="js/05-arte.js?v=20261210f" defer></script>
-<script src="js/06-producao.js?v=20261210f" defer></script>
-<script src="js/07-financeiro.js?v=20261210f" defer></script>
-<script src="js/08-cadastros.js?v=20261210f" defer></script>
-<script src="js/09-gabaritos.js?v=20261210f" defer></script>
-<script src="js/10-contas.js?v=20261210f" defer></script>
-<script src="js/11-contas-pagar.js?v=20261210f" defer></script>
-<script src="js/12-fluxo-caixa.js?v=20261210f" defer></script>
-<script src="js/13-lucro.js?v=20261210f" defer></script>
-<script src="js/14-vendas.js?v=20261210f" defer></script>
-<script src="js/80-publico.js?v=20261210f" defer></script>
-<script src="js/99-inicio.js?v=20261210f" defer></script>
+<script src="js/01-nucleo.js?v=20261210g" defer></script>
+<script src="js/02-pedidos.js?v=20261210g" defer></script>
+<script src="js/03-vendas-comum.js?v=20261210g" defer></script>
+<script src="js/04-orcamentos.js?v=20261210g" defer></script>
+<script src="js/05-arte.js?v=20261210g" defer></script>
+<script src="js/06-producao.js?v=20261210g" defer></script>
+<script src="js/07-financeiro.js?v=20261210g" defer></script>
+<script src="js/08-cadastros.js?v=20261210g" defer></script>
+<script src="js/09-gabaritos.js?v=20261210g" defer></script>
+<script src="js/10-contas.js?v=20261210g" defer></script>
+<script src="js/11-contas-pagar.js?v=20261210g" defer></script>
+<script src="js/12-fluxo-caixa.js?v=20261210g" defer></script>
+<script src="js/13-lucro.js?v=20261210g" defer></script>
+<script src="js/14-vendas.js?v=20261210g" defer></script>
+<script src="js/15-enderecos.js?v=20261210g" defer></script>
+<script src="js/80-publico.js?v=20261210g" defer></script>
+<script src="js/99-inicio.js?v=20261210g" defer></script>
 </body>
 </html>

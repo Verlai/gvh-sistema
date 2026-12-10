@@ -1,0 +1,152 @@
+/* ---------- ENDEREÇOS E GOOGLE MAPS (Módulo 5, Parte A1, D246) ----------
+   Cada cliente tem vários endereços (cobrança, entrega ou os dois). A busca do Google grava o ponto no mapa (lat/lng).
+   O banco confere tudo (fn_cliente_enderecos_salvar); aqui só mostra e coleta.
+   A chave do Google fica no banco (config_sistema.google_maps_chave, ação pública 'config_publica'), nunca neste repositório.
+   Ela é travada no Google Cloud para só funcionar no endereço do sistema.
+   Sem chave ou sem Google, a busca some e o resto funciona como antes (CEP pela BrasilAPI). */
+let _googleMaps = null;
+function googleMaps() {
+  if (window.google?.maps?.importLibrary) return Promise.resolve(window.google.maps);
+  return _googleMaps ||= (async () => {
+    const chave = (await api('config_publica', {}, true, true).catch(() => ({})))?.google_maps_chave;
+    if (!chave) return null;
+    return new Promise(ok => {
+      window.__gvhGoogleMaps = () => ok(window.google.maps);
+      const s = document.createElement('script');
+      s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(chave)}&v=weekly&loading=async&language=pt-BR&region=BR&callback=__gvhGoogleMaps`;
+      s.async = true; s.onerror = () => ok(null);
+      document.head.appendChild(s);
+    });
+  })();
+}
+function enderecoDoGoogle(pl) {
+  const comp = t => (pl.addressComponents || []).find(c => (c.types || []).includes(t));
+  const L = t => comp(t)?.longText || '', C = t => comp(t)?.shortText || '';
+  return { cep: L('postal_code').replace(/\D/g, ''), logradouro: L('route'), numero: L('street_number'),
+    bairro: L('sublocality_level_1') || L('sublocality') || L('neighborhood'),
+    cidade: L('administrative_area_level_2') || L('locality'), uf: C('administrative_area_level_1'),
+    lat: pl.location?.lat(), lng: pl.location?.lng(), place_id: pl.id || null };
+}
+// monta a busca do Google em `alvo`; devolve false se não houver Google (sem chave ou sem conexão)
+async function montarBuscaGoogle(alvo, aoEscolher) {
+  const gm = await googleMaps().catch(() => null); if (!gm || !alvo.isConnected) return false;
+  try {
+    const { PlaceAutocompleteElement } = await gm.importLibrary('places');
+    const el = new PlaceAutocompleteElement({ includedRegionCodes: ['br'] });
+    el.style.width = '100%';
+    alvo.replaceChildren(el);
+    const escolher = async place => {
+      await place.fetchFields({ fields: ['addressComponents', 'location', 'id'] });
+      aoEscolher(enderecoDoGoogle(place));
+    };
+    el.addEventListener('gmp-select', e => e.placePrediction && escolher(e.placePrediction.toPlace()));
+    el.addEventListener('gmp-placeselect', e => e.place && escolher(e.place));   // versão antiga do evento
+    return true;
+  } catch { return false; }
+}
+// acha o ponto no mapa de um endereço digitado à mão (null se não houver Google ou não achar)
+async function geocodificarEndereco(e) {
+  const gm = await googleMaps().catch(() => null); if (!gm) return null;
+  const txt = [e.logradouro && `${e.logradouro}${e.numero ? ', ' + e.numero : ''}`, e.bairro, e.cidade, e.uf, e.cep, 'Brasil'].filter(Boolean).join(', ');
+  try {
+    const { Geocoder } = await gm.importLibrary('geocoding');
+    const g = (await new Geocoder().geocode({ address: txt, region: 'br' })).results?.[0]; if (!g) return null;
+    return { lat: g.geometry.location.lat(), lng: g.geometry.location.lng(), place_id: g.place_id || null };
+  } catch { return null; }
+}
+
+const CAMPOS_END = ['cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
+const CAMPOS_PONTO = ['cep', 'logradouro', 'numero', 'cidade'];   // mudar estes tira o ponto do mapa
+const endVazio = e => !CAMPOS_END.some(k => String(e[k] || '').trim());
+const seloPonto = e => e.lat != null && e.lat !== ''
+  ? '<span class="small" title="Ponto no mapa encontrado">📍 no mapa</span>'
+  : '<span class="small muted" title="Ao salvar, o sistema tenta achar o ponto no mapa">sem ponto no mapa</span>';
+
+/* Lista de endereços do cliente (janela do cliente). Resumo por endereço; um aberto por vez (princípio 11). */
+function editorEnderecos(caixa, inicial, podeEditar) {
+  const dis = podeEditar ? '' : 'disabled';
+  let lista = (inicial || []).map(e => ({ ...e, telefone: e.telefone ? fmtTel(e.telefone) : '' }));
+  if (!lista.length) lista.push({ nome: 'Principal', cobranca: true, entrega: true });
+  let aberto = lista.length === 1 ? 0 : -1;
+  const linha = (e, k) => `<div class="end-linha clicavel" data-end-abrir="${k}" title="Clique para ver e editar">
+      <b>${esc(e.nome || 'Endereço ' + (k + 1))}</b> ${e.cobranca ? badge('Cobrança', 'b-azul') : ''} ${e.entrega ? badge('Entrega', 'b-verde') : ''}
+      <span class="small muted cortar">${esc(enderecoCliente(e) || 'sem endereço')}</span> ${endVazio(e) ? '' : seloPonto(e)}<span class="seta">›</span></div>`;
+  const inp = (e, f, rot, extra = '', estilo = '') => `<label class="campo" ${estilo}>${rot}<input type="text" data-f="${f}" value="${esc(e[f] ?? '')}" ${extra} ${dis}></label>`;
+  const cartao = (e, k) => `<div class="end-card" data-k="${k}">
+      <div class="grade g3">
+        ${inp(e, 'nome', 'Nome do endereço', 'placeholder="Ex.: Matriz, Filial Centro" maxlength="80"')}
+        <label class="check" style="align-self:end;padding-bottom:9px"><input type="checkbox" data-f="cobranca" ${e.cobranca ? 'checked' : ''} ${dis}> Cobrança</label>
+        <label class="check" style="align-self:end;padding-bottom:9px"><input type="checkbox" data-f="entrega" ${e.entrega ? 'checked' : ''} ${dis}> Entrega</label>
+        <div class="campo" style="grid-column:1/-1" data-gbusca-l hidden>Buscar o endereço no mapa<div data-gbusca></div>
+          <span class="small muted">Digite e escolha na lista: o endereço e o ponto no mapa se preenchem sozinhos. Depois confira o número e o complemento.</span></div>
+        ${inp(e, 'cep', 'CEP', 'maxlength="9" inputmode="numeric"')}${inp(e, 'logradouro', 'Rua / avenida', '', 'style="grid-column:span 2"')}
+        ${inp(e, 'numero', 'Número')}${inp(e, 'complemento', 'Complemento')}${inp(e, 'bairro', 'Bairro')}
+        ${inp(e, 'cidade', 'Cidade')}${inp(e, 'uf', 'UF', 'maxlength="2" style="text-transform:uppercase"')}
+        ${inp(e, 'contato', 'Quem recebe', 'placeholder="Nome de quem recebe a entrega"')}${inp(e, 'telefone', 'Telefone de quem recebe', 'placeholder="(11) 99999-9999"')}
+        <div style="grid-column:1/-1;display:flex;gap:12px;align-items:center;justify-content:space-between">
+          <span data-pto>${seloPonto(e)}</span>
+          <span>${lista.length > 1 ? '<button type="button" class="btn link peq" data-end-fechar>Recolher</button>' : ''}${podeEditar ? '<button type="button" class="btn link peq" data-end-rm>Remover endereço</button>' : ''}</span></div>
+      </div></div>`;
+  const desenhar = () => {
+    caixa.innerHTML = `<div class="painel-cab" style="margin-bottom:6px"><h3>Endereços</h3>${podeEditar ? '<button type="button" class="btn peq" data-end-add>Adicionar endereço</button>' : ''}</div>
+      ${lista.map((e, k) => k === aberto ? cartao(e, k) : linha(e, k)).join('')}`;
+    caixa.querySelectorAll('[data-end-abrir]').forEach(b => b.onclick = () => { aberto = +b.dataset.endAbrir; desenhar(); });
+    const add = caixa.querySelector('[data-end-add]');
+    if (add) add.onclick = () => { lista.push({ nome: '', cobranca: !lista.some(x => x.cobranca), entrega: true }); aberto = lista.length - 1; desenhar(); };
+    const card = caixa.querySelector('.end-card'); if (!card) return;
+    const e = lista[aberto];
+    const pto = () => { card.querySelector('[data-pto]').innerHTML = seloPonto(e); };
+    card.querySelectorAll('input[data-f]').forEach(i => {
+      const f = i.dataset.f;
+      if (i.type === 'checkbox') i.onchange = () => {
+        e[f] = i.checked;
+        if (f === 'cobranca' && i.checked) lista.forEach(x => { if (x !== e) x.cobranca = false; });   // só um de cobrança
+      };
+      else i.oninput = () => {
+        e[f] = i.value;
+        if (CAMPOS_PONTO.includes(f) && e.lat != null) { e.lat = e.lng = e.place_id = null; pto(); }
+      };
+    });
+    const cep = card.querySelector('[data-f="cep"]');
+    if (cep) cep.onblur = async () => {
+      const d = cep.value.replace(/\D/g, ''); if (d.length !== 8) return;
+      cep.value = e.cep = d.replace(/^(\d{5})(\d{3})$/, '$1-$2');
+      try { const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${d}`); if (!r.ok) return; const j = await r.json();
+        [['logradouro', j.street], ['bairro', j.neighborhood], ['cidade', j.city], ['uf', j.state]].forEach(([k, v]) => {
+          const el = card.querySelector(`[data-f="${k}"]`); if (v && el && !el.value.trim()) { el.value = v; e[k] = v; } });
+      } catch {}
+    };
+    const fechar = card.querySelector('[data-end-fechar]'); if (fechar) fechar.onclick = () => { aberto = -1; desenhar(); };
+    const rm = card.querySelector('[data-end-rm]');
+    if (rm) rm.onclick = () => {
+      const eraCob = e.cobranca; lista.splice(aberto, 1);
+      if (!lista.length) lista.push({ nome: 'Principal', cobranca: true, entrega: true });
+      if (eraCob && !lista.some(x => x.cobranca)) lista[0].cobranca = true;
+      aberto = lista.length === 1 ? 0 : -1; desenhar();
+    };
+    if (podeEditar) montarBuscaGoogle(card.querySelector('[data-gbusca]'), g => {
+      // o endereço escolhido substitui o anterior inteiro (menos o complemento); sem número, o cursor vai para o Número
+      Object.assign(e, { cep: g.cep.replace(/^(\d{5})(\d{3})$/, '$1-$2'), logradouro: g.logradouro, numero: g.numero, bairro: g.bairro,
+        cidade: g.cidade, uf: g.uf, lat: g.lat, lng: g.lng, place_id: g.place_id });
+      desenhar();
+      const n = caixa.querySelector('[data-f="numero"]'); if (n && !n.value) n.focus();
+    }).then(ok => { const l = card.querySelector('[data-gbusca-l]'); if (ok && l) l.hidden = false; });
+  };
+  desenhar();
+  return {
+    // dados da Receita (CNPJ) entram no primeiro endereço, se ele estiver vazio
+    preencherPrimeiro(dados) {
+      const e = lista[0]; if (!e || !endVazio(e)) return;
+      CAMPOS_END.forEach(k => { if (dados[k]) e[k] = dados[k]; }); desenhar();
+    },
+    // lista para o banco; acha o ponto no mapa dos que não têm (se houver Google)
+    async coletar() {
+      const l = lista.filter(e => !endVazio(e));
+      if (l.length && !l.some(e => e.cobranca)) l[0].cobranca = true;
+      for (const e of l) if (e.lat == null || e.lat === '') { const g = await geocodificarEndereco(e); if (g) Object.assign(e, g); }
+      return l.map(e => ({ id: e.id || null, nome: e.nome, cobranca: !!e.cobranca, entrega: !!e.entrega,
+        ...Object.fromEntries(CAMPOS_END.map(k => [k, e[k] || ''])), lat: e.lat ?? null, lng: e.lng ?? null,
+        place_id: e.place_id || null, contato: e.contato || '', telefone: e.telefone || '' }));
+    }
+  };
+}

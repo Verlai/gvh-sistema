@@ -453,3 +453,7 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .tab-exp tr.pre-det td{vertical-align:top}
 /* (10/12) linha do item no pedido: coluna da quantidade só do tamanho do número */
 .col-qtd{width:1%;white-space:nowrap;padding-right:6px}
+/* Endereços do cliente (Módulo 5 A1, D246) */
+.end-linha{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--borda, #e2e6e9);border-radius:8px;margin-bottom:6px;min-width:0}
+.end-linha .cortar{flex:1;min-width:0}
+.end-card{border:1px solid var(--borda, #e2e6e9);border-radius:8px;padding:10px 12px;margin-bottom:6px}

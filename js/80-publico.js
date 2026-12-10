@@ -421,6 +421,7 @@ function formularioCadastro(alvo, { textoBotao = 'Enviar cadastro', extraHtml = 
           <label class="c3">E-mail ${ob}<input type="email" name="email" autocomplete="email"></label>
           <label class="c3">Instagram<input type="text" name="instagram" placeholder="@perfil"></label>
           <div class="sec">Endereço</div>
+          <div data-gbusca-l style="display:none;grid-column:span 6"><label>Buscar o endereço<div data-gbusca></div></label><div class="dica">Digite e escolha na lista: o resto se preenche sozinho. Depois confira o número e o complemento.</div></div>
           <label class="c2">CEP ${ob}<input type="text" name="cep" maxlength="9" inputmode="numeric" autocomplete="postal-code"><div class="dica" data-dica="cep"></div></label>
           <label class="c4">Endereço (rua, avenida) ${ob}<input type="text" name="logradouro" autocomplete="address-line1"></label>
           <label class="c1">Número ${ob}<input type="text" name="numero"></label>
@@ -470,6 +471,15 @@ function formularioCadastro(alvo, { textoBotao = 'Enviar cadastro', extraHtml = 
       preencher('logradouro', j.street); preencher('bairro', j.neighborhood); preencher('cidade', j.city); preencher('uf', j.state);
       if (!F.numero.value) F.numero.focus(); } catch {}
   };
+  // (D246) busca do Google: preenche o endereço e guarda o ponto no mapa; mexer na rua, número, CEP ou cidade tira o ponto
+  let ponto = null;
+  ['cep', 'logradouro', 'numero', 'cidade'].forEach(n => F[n].addEventListener('input', () => { ponto = null; }));
+  montarBuscaGoogle(alvo.querySelector('[data-gbusca]'), g => {
+    [['cep', g.cep.replace(/^(\d{5})(\d{3})$/, '$1-$2')], ['logradouro', g.logradouro], ['numero', g.numero], ['bairro', g.bairro], ['cidade', g.cidade], ['uf', g.uf]]
+      .forEach(([n, v]) => { F[n].value = v || ''; });
+    ponto = { lat: g.lat, lng: g.lng, place_id: g.place_id }; dica('cep', '');
+    if (!F.numero.value) F.numero.focus();
+  }).then(ok => { if (ok) alvo.querySelector('[data-gbusca-l]').style.display = ''; });
   F.aniversario.oninput = () => { let v = F.aniversario.value.replace(/\D/g, '').slice(0, 4); if (v.length > 2) v = v.slice(0, 2) + '/' + v.slice(2); F.aniversario.value = v; };
   F.telefone.onblur = () => { const d = F.telefone.value.replace(/\D/g, ''); if (d.length === 10 || d.length === 11) F.telefone.value = fmtTel('55' + d); };
   f.onsubmit = async e => {
@@ -482,6 +492,8 @@ function formularioCadastro(alvo, { textoBotao = 'Enviar cadastro', extraHtml = 
     if (falta) { F[falta[0]].focus(); return err(`Informe ${falta[1]}.`); }
     if (!dados.lgpd) return err('Marque a autorização de uso dos dados (LGPD) para enviar.');
     const b = alvo.querySelector('[data-enviar]'); b.disabled = true; b.textContent = 'Enviando…'; err('');
+    if (!ponto) ponto = await geocodificarEndereco(dados);   // sem Google, segue sem o ponto
+    if (ponto) Object.assign(dados, ponto);
     try { await aoEnviar(dados); }
     catch (ex) { b.disabled = false; b.textContent = textoBotao; err(ex.message === 'Failed to fetch' ? 'Sem conexão. Tente de novo.' : ex.message); }
   };
