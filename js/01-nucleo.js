@@ -320,6 +320,7 @@ function itensMenu() {
   if (pode('edita_financeiro')) m.push(['#/conciliacao', 'Conciliação']);
   if (pode('edita_financeiro')) m.push(['#/contas-pagar', 'Contas a pagar']);
   if (pode('edita_financeiro')) m.push(['#/resultado', 'Resultado e contas']);
+  if (S.usuario.perfil === 'diretor') m.push(['#/vendas', 'Vendas por mês']);   // só o Diretor (Ajustes das telas Parte 3)
   if (pode('ve_todas_comissoes') || pode('cria_pedidos')) m.push(['#/comissoes', 'Comissões']);
   m.push(['Cadastros']);
   m.push(['#/clientes', 'Clientes']);

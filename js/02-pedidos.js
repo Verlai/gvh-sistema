@@ -1,54 +1,81 @@
-/* ---------- INÍCIO ---------- */
+/* ---------- INÍCIO (Ajustes das telas Parte 3): 3 blocos — Vendas, Financeiro, Logística ---------- */
+// Vendas: quem edita o financeiro vê o total; o vendedor vê só os pedidos dele (o banco decide, api_painel_vendas).
+// Financeiro: só quem edita o financeiro (D222). Logística: todos.
 rota('inicio', async (_p, el) => {
   definirTopoEm(el, `Olá, ${S.usuario.nome.split(' ')[0]}`, `<button class="btn" onclick="recarregar()">Atualizar</button>`);
-  const [r, pd] = await Promise.all([api('resumo'), pode('edita_financeiro') ? api('painel_dia') : null]);
+  const veVendas = pode('edita_financeiro') || pode('cria_pedidos');
+  const [r, pd, pv] = await Promise.all([api('resumo'),
+    pode('edita_financeiro') ? api('painel_dia') : null,
+    veVendas ? api('painel_vendas') : null]);
+  const alertaLink = (href, html, estilo = 'color:inherit', clique = '', classe = 'alerta') =>
+    `<a class="${classe}" href="${href}"${clique ? ` onclick="${clique}"` : ''} style="display:block;margin-top:12px;text-decoration:none;${estilo}">${html}</a>`;
+  // avisos de venda: orçamento aprovado e cadastro pelo link
+  const avisosVenda = (r.orcamentos_aceitos || []).map(o => alertaLink(`#/orcamento/${o.id}`,
+      `<b>Orçamento ${esc(o.numero)} aprovado pelo cliente</b> · ${esc(o.cliente || '')} — aprovado por ${esc(o.aprovado_por || '')} em ${dataHoraLonga(o.aprovado_em)}${o.vendedor ? ` · vendedor ${esc(o.vendedor)}` : ''}. ${o.cadastro_pendente ? 'O cliente enviou o cadastro: confira o cadastro e depois transforme em pedido.' : 'Abra para transformar em pedido.'}`,
+      'color:var(--grafite);background:var(--verde-bg)')).join('')
+    + (r.cadastros_link ? alertaLink('#/clientes', `<b>Cadastros pelo link:</b> ${r.cadastros_link} ${r.cadastros_link > 1 ? 'clientes enviaram' : 'cliente enviou'} o cadastro e ${r.cadastros_link > 1 ? 'aguardam' : 'aguarda'} conferência em Clientes.`) : '');
+  el.innerHTML = `
+    ${pv ? blocoVendasInicio(pv, avisosVenda) : ''}
+    ${pd ? blocoFinanceiroInicio(pd, r.financeiro) : ''}
+    ${blocoLogisticaInicio(r, pv ? '' : avisosVenda, alertaLink, !pv && !pd)}`;
+});
+const cabInicio = (titulo, direita = '', primeiro = false) =>
+  `<div class="painel-cab" style="margin-top:${primeiro ? 0 : 28}px"><h2>${titulo}</h2>${direita}</div>`;
+const cartaoInicio = (href, num, rot, extra = '', clique = '') => href
+  ? `<a class="cartao-num" href="${href}"${clique ? ` onclick="${clique}"` : ''} style="text-decoration:none;color:inherit"><span class="n num">${num}</span><span class="muted small">${rot}</span>${extra}</a>`
+  : `<div class="cartao-num"><span class="n num">${num}</span><span class="muted small">${rot}</span>${extra}</div>`;
+const linInicio = t => `<span class="small muted" style="display:block;margin-top:4px">${t}</span>`;
+const vermInicio = t => `<span class="small" style="display:block;margin-top:4px;color:var(--vermelho)">${t}</span>`;
+const pedQtd = n => `${n} ${Number(n) === 1 ? 'pedido' : 'pedidos'}`;
+
+// Bloco Vendas: vendido no mês e hoje, ticket médio e clientes novos, com o mês passado até o mesmo dia
+function blocoVendasInicio(pv, avisos) {
+  const m = pv.mes, h = pv.hoje, a = pv.mes_anterior, ate = esc(data(pv.mes_anterior_ate).slice(0, 5));
+  return `${cabInicio(pv.proprio ? 'Minhas vendas' : 'Vendas', typeof ehDiretor === 'function' && ehDiretor() ? '<a href="#/vendas">Vendas por mês</a>' : '', true)}
+    <div class="grade g3">
+      ${cartaoInicio('#/pedidos', brl(m.vendido), `Vendido no mês · ${pedQtd(m.pedidos)}`,
+        linInicio(`Hoje: ${brl(h.vendido)} · ${pedQtd(h.pedidos)}`) + linInicio(`Mês passado até ${ate}: ${brl(a.vendido)} · ${pedQtd(a.pedidos)}`))}
+      ${cartaoInicio('', brl(m.ticket), 'Ticket médio do mês', linInicio(`Mês passado até ${ate}: ${brl(a.ticket)}`))}
+      ${cartaoInicio('', esc(pv.clientes_novos), Number(pv.clientes_novos) === 1 ? 'Cliente novo no mês' : 'Clientes novos no mês',
+        linInicio(`Mês passado até ${ate}: ${esc(pv.clientes_novos_anterior)}`))}
+    </div>
+    ${avisos}`;
+}
+
+// Bloco Financeiro (D222): recebido, a receber, a pagar e, para o Diretor, o lucro estimado (D228)
+function blocoFinanceiroInicio(pd, fin) {
+  const rc = pd.recebido, ar = pd.a_receber, ap = pd.a_pagar, lm = pd.lucro_mes;
+  return `${cabInicio('Financeiro')}
+    <div class="grade ${lm ? 'g4' : 'g3'}">
+      ${cartaoInicio('#/conciliacao', brl(rc.mes), 'Recebido no mês', linInicio(`Hoje: ${brl(rc.hoje)}`))}
+      ${cartaoInicio('#/resultado', brl(ar.sete_dias), 'A receber nos próximos 7 dias',
+        linInicio(`Hoje: ${brl(ar.hoje)} · até o fim do mês: ${brl(ar.ate_fim_mes)}`) + (Number(ar.atrasado_qtd) ? vermInicio(`Atrasado: ${brl(ar.atrasado)} (${esc(ar.atrasado_qtd)})`) : ''), 'abrirFluxoCaixa()')}
+      ${cartaoInicio('#/contas-pagar', brl(ap.sete_dias), 'A pagar nos próximos 7 dias',
+        linInicio(`Hoje: ${brl(ap.hoje)} · até o fim do mês: ${brl(ap.ate_fim_mes)}`) + (Number(ap.vencido_qtd) ? vermInicio(`Vencido: ${brl(ap.vencido)} (${esc(ap.vencido_qtd)})`) : '')
+        + (Number(ap.a_confirmar_qtd) ? linInicio(`${esc(ap.a_confirmar_qtd)} a confirmar`) : ''))}
+      ${lm ? cartaoInicio('#/resultado', `<span class="${Number(lm.lucro) < 0 ? 'lucro-menos' : 'lucro-mais'}">${brl(lm.lucro)}</span>`, 'Lucro estimado do mês',
+        linInicio(`${lm.pct !== null ? String(lm.pct).replace('.', ',') + '% das vendas · ' : ''}${pedQtd(lm.pedidos_qtd)}`)
+        + (Number(lm.sem_custo_qtd) ? `<span class="small lucro-amb" style="display:block;margin-top:4px">${esc(lm.sem_custo_qtd)} materiais sem custo</span>` : ''), 'abrirLucroPedidos()') : ''}
+    </div>
+    ${fin && fin.a_conferir ? `<a class="alerta" href="#/conciliacao" style="display:block;margin-top:12px;text-decoration:none;color:inherit"><b>Conciliação:</b> ${fin.a_conferir} ${fin.a_conferir > 1 ? 'pagamentos marcados como pagos aguardam' : 'pagamento marcado como pago aguarda'} conferência.</a>` : ''}`;
+}
+
+// Bloco Logística: pedidos por etapa, alertas da produção e números do dia (todos os perfis)
+function blocoLogisticaInicio(r, avisosVenda, alertaLink, primeiro) {
   const ps = r.por_status || {};
   const qtd = k => k === 'saida' ? (ps.em_transporte || 0) + (ps.aguardando_retirada || 0) : (ps[k] || 0);
-  const fin = r.financeiro;
-  el.innerHTML = `
-    <div class="painel-cab"><h2>Pedidos em andamento, por etapa</h2><a href="#/pedidos">Ver todos</a></div>
-    <div class="etapas">${ETAPAS.map(([k, n]) => `
+  return `${cabInicio('Logística', '<a href="#/pedidos">Ver todos os pedidos</a>', primeiro)}
+    ${avisosVenda}
+    <div class="etapas"${avisosVenda ? ' style="margin-top:12px"' : ''}>${ETAPAS.map(([k, n]) => `
       <button class="${qtd(k) ? 'tem' : ''}" onclick="irPedidos('${k}')"><span class="n num">${qtd(k)}</span><span class="t">${esc(n)}</span></button>`).join('')}
     </div>
-    ${(r.artes_pausadas || []).map(x => `<a class="alerta erro" href="#/pedido/${x.pedido_id}" style="display:block;margin-top:16px;text-decoration:none"><b>Arte pausada · pedido ${esc(x.pedido_numero)}</b> · ${esc(x.item || '')} — ${esc(x.texto || 'o cliente pediu alteração no material')}. Ajuste o pedido e devolva para o designer.</a>`).join('')}
-    ${(r.orcamentos_aceitos || []).map(o => `<a class="alerta" href="#/orcamento/${o.id}" style="display:block;margin-top:16px;text-decoration:none;color:var(--grafite);background:var(--verde-bg)"><b>Orçamento ${esc(o.numero)} aprovado pelo cliente</b> · ${esc(o.cliente || '')} — aprovado por ${esc(o.aprovado_por || '')} em ${dataHoraLonga(o.aprovado_em)}${o.vendedor ? ` · vendedor ${esc(o.vendedor)}` : ''}. ${o.cadastro_pendente ? 'O cliente enviou o cadastro: confira o cadastro e depois transforme em pedido.' : 'Abra para transformar em pedido.'}</a>`).join('')}
-    ${(r.pendencias_producao || []).map(x => `<a class="alerta" href="#/pedido/${x.pedido_id}" style="display:block;margin-top:16px;text-decoration:none;color:inherit"><b>${x.tipo === 'cancelamento' ? 'Pedido de cancelamento de item' : 'Troca de arte para confirmar'}</b> · pedido ${esc(x.pedido_numero)} · ${esc(x.item || '')} — pedido por ${esc(x.quem || '')}. Abra o pedido para confirmar ou recusar.</a>`).join('')}
-    ${r.cadastros_link ? `<a class="alerta" href="#/clientes" style="display:block;margin-top:16px;text-decoration:none;color:inherit"><b>Cadastros pelo link:</b> ${r.cadastros_link} ${r.cadastros_link > 1 ? 'clientes enviaram' : 'cliente enviou'} o cadastro e ${r.cadastros_link > 1 ? 'aguardam' : 'aguarda'} conferência em Clientes.</a>` : ''}
-    ${fin && fin.a_conferir && pode('edita_financeiro') ? `<a class="alerta" href="#/conciliacao" style="display:block;margin-top:16px;text-decoration:none;color:inherit"><b>Conciliação:</b> ${fin.a_conferir} ${fin.a_conferir > 1 ? 'pagamentos marcados como pagos aguardam' : 'pagamento marcado como pago aguarda'} conferência.</a>` : ''}
-    ${r.acabamento_chegou && veFornecedor() ? `<a class="alerta" href="#/producao" onclick="S.cache.abaProd='em_producao'" style="display:block;margin-top:16px;text-decoration:none;color:inherit"><b>Chegou para acabamento:</b> ${r.acabamento_chegou} ${r.acabamento_chegou > 1 ? 'itens voltaram' : 'item voltou'} para a produção. Veja em Pré-impressão e produção.</a>` : ''}
-    <div class="grade g4" style="margin-top:16px">
+    ${(r.artes_pausadas || []).map(x => alertaLink(`#/pedido/${x.pedido_id}`, `<b>Arte pausada · pedido ${esc(x.pedido_numero)}</b> · ${esc(x.item || '')} — ${esc(x.texto || 'o cliente pediu alteração no material')}. Ajuste o pedido e devolva para o designer.`, 'color:inherit', '', 'alerta erro')).join('')}
+    ${(r.pendencias_producao || []).map(x => alertaLink(`#/pedido/${x.pedido_id}`, `<b>${x.tipo === 'cancelamento' ? 'Pedido de cancelamento de item' : 'Troca de arte para confirmar'}</b> · pedido ${esc(x.pedido_numero)} · ${esc(x.item || '')} — pedido por ${esc(x.quem || '')}. Abra o pedido para confirmar ou recusar.`)).join('')}
+    ${r.acabamento_chegou && veFornecedor() ? alertaLink('#/producao', `<b>Chegou para acabamento:</b> ${r.acabamento_chegou} ${r.acabamento_chegou > 1 ? 'itens voltaram' : 'item voltou'} para a produção. Veja em Pré-impressão e produção.`, 'color:inherit', "S.cache.abaProd='em_producao'") : ''}
+    <div class="grade g3" style="margin-top:16px">
       <div class="cartao-num ${r.producao_atrasada ? 'alerta-num' : ''}"><span class="n num">${r.producao_atrasada}</span><span class="muted small">Itens com previsão de produção vencida</span></div>
       <div class="cartao-num"><span class="n num">${r.itens_em_pre_impressao}</span><span class="muted small">Itens aguardando pré-impressão</span></div>
       <div class="cartao-num ${r.parados_3_dias ? 'alerta-num' : ''}"><span class="n num">${r.parados_3_dias}</span><span class="muted small">Pedidos parados há 3 dias ou mais</span></div>
-      ${fin && !pd ? `<div class="cartao-num"><span class="n num">${brl(fin.recebido_hoje)}</span><span class="muted small">Recebido hoje</span></div>` : ''}
-    </div>
-    ${pd ? painelDia(pd) : ''}
-    ${fin && !pd ? `<div class="grade g2" style="margin-top:16px">
-      <a class="cartao-num" href="#/financeiro/hoje" style="text-decoration:none;color:inherit"><span class="n num">${fin.vence_hoje}</span><span class="muted small">Parcelas vencendo hoje</span></a>
-      <a class="cartao-num ${fin.atrasados ? 'alerta-num' : ''}" href="#/financeiro/atrasados" style="text-decoration:none;color:inherit"><span class="n num">${fin.atrasados} · ${brl(fin.valor_atrasado)}</span><span class="muted small">Parcelas em atraso</span></a>
-    </div>` : ''}`;
-});
-// Painel do dia (D222): vendido, recebido, a receber e a pagar, para o Diretor e quem edita o financeiro
-function painelDia(pd) {
-  const v = pd.vendido, rc = pd.recebido, ar = pd.a_receber, ap = pd.a_pagar;
-  const lin = t => `<span class="small muted" style="display:block;margin-top:4px">${t}</span>`;
-  const verm = t => `<span class="small" style="display:block;margin-top:4px;color:var(--vermelho)">${t}</span>`;
-  const cart = (href, num, rot, extra, clique = '') => `<a class="cartao-num" href="${href}"${clique ? ` onclick="${clique}"` : ''} style="text-decoration:none;color:inherit"><span class="n num">${num}</span><span class="muted small">${rot}</span>${extra}</a>`;
-  const ped = n => `${n} ${Number(n) === 1 ? 'pedido' : 'pedidos'}`;
-  const lm = pd.lucro_mes;
-  return `<div class="painel-cab" style="margin-top:24px"><h2>Painel do dia</h2></div>
-    <div class="grade ${lm ? 'g5' : 'g4'}">
-      ${cart('#/pedidos', brl(v.mes), `Vendido no mês · ${ped(v.mes_qtd)}`,
-        lin(`Hoje: ${brl(v.hoje)} · ${ped(v.hoje_qtd)}`) + lin(`Mês passado até ${esc(data(v.mes_anterior_ate).slice(0, 5))}: ${brl(v.mes_anterior)}`))}
-      ${cart('#/conciliacao', brl(rc.mes), 'Recebido no mês', lin(`Hoje: ${brl(rc.hoje)}`))}
-      ${cart('#/resultado', brl(ar.sete_dias), 'A receber nos próximos 7 dias',
-        lin(`Hoje: ${brl(ar.hoje)} · até o fim do mês: ${brl(ar.ate_fim_mes)}`) + (Number(ar.atrasado_qtd) ? verm(`Atrasado: ${brl(ar.atrasado)} (${esc(ar.atrasado_qtd)})`) : ''), 'abrirFluxoCaixa()')}
-      ${cart('#/contas-pagar', brl(ap.sete_dias), 'A pagar nos próximos 7 dias',
-        lin(`Hoje: ${brl(ap.hoje)} · até o fim do mês: ${brl(ap.ate_fim_mes)}`) + (Number(ap.vencido_qtd) ? verm(`Vencido: ${brl(ap.vencido)} (${esc(ap.vencido_qtd)})`) : '')
-        + (Number(ap.a_confirmar_qtd) ? lin(`${esc(ap.a_confirmar_qtd)} a confirmar`) : ''))}
-      ${lm ? cart('#/resultado', `<span class="${Number(lm.lucro) < 0 ? 'lucro-menos' : 'lucro-mais'}">${brl(lm.lucro)}</span>`, 'Lucro estimado do mês',
-        lin(`${lm.pct !== null ? String(lm.pct).replace('.', ',') + '% das vendas · ' : ''}${ped(lm.pedidos_qtd)}`)
-        + (Number(lm.sem_custo_qtd) ? `<span class="small lucro-amb" style="display:block;margin-top:4px">${esc(lm.sem_custo_qtd)} materiais sem custo</span>` : ''), 'abrirLucroPedidos()') : ''}
     </div>`;
 }
 function abrirLucroPedidos() { S.cache.filtroRes = { ...(S.cache.filtroRes || { mes: hoje().slice(0, 7), modo: 'caixa' }), aba: 'lucro' }; }
