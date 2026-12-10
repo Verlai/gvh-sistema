@@ -125,7 +125,7 @@ function htmlPreImpressao(pre, { criaForn, podeDevolverArte }) {
         <td class="num small" style="${pr.p <= 1 ? 'color:var(--vermelho);font-weight:600' : pr.d === 1 ? 'color:#9a6410;font-weight:600' : ''}">${data(i.data_prevista_entrega)}</td>
         <td class="num small" style="${prevDepois ? 'color:var(--vermelho);font-weight:600' : ''}" ${prevDepois ? 'title="Depois da previsão de entrega"' : ''}>${i.prazo_producao ? data(i.prazo_producao) : '<span class="muted">—</span>'}</td>
         <td class="small">${i.codigo_producao ? esc(i.codigo_producao) : '<span class="muted">—</span>'}</td>
-        ${custo ? `<td class="num small dir">${i.custo != null ? brl(i.custo) : '<span class="muted">—</span>'}${i.lucro ? `<div>${linhaLucro(i.lucro, i.id)}</div>` : ''}</td>` : ''}
+        ${custo ? `<td class="num small dir">${i.custo != null ? brl(i.custo) : '<span class="muted">—</span>'}${i.lucro ? `<div>${lucroCurto(i.lucro, i.id)}</div>` : ''}</td>` : ''}
         <td class="dir" style="white-space:nowrap">${pronto ? '<span class="mk mk-verde" title="Fornecedor, previsão e código preenchidos">Pronto</span>' : ''} <span class="seta">›</span></td>
       </tr>
       <tr class="pre-det" ${ab ? '' : 'hidden'}><td colspan="${cols}">${detalhePre(i, pr, { criaForn, podeDevolverArte, custo })}</td></tr>

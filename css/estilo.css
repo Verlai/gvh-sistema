@@ -451,3 +451,5 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .tab-abre tr.pre-linha{cursor:pointer}
 .tab-exp td{vertical-align:middle}
 .tab-exp tr.pre-det td{vertical-align:top}
+/* (10/12) linha do item no pedido: coluna da quantidade só do tamanho do número */
+.col-qtd{width:1%;white-space:nowrap;padding-right:6px}

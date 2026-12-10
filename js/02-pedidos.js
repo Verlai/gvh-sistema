@@ -172,13 +172,13 @@ rota('pedido', async (id, el) => {
           <button class="btn prim peq" onclick="enviarPreImpressao('${pr.map(i => i.id).join(',')}')">${pr.length > 1 ? `Enviar os ${pr.length} para pré-impressão` : 'Enviar para pré-impressão'}</button></div>`; })()}
 
       <div class="tabela-wrap"><table>
-        <thead><tr><th class="dir" style="width:64px">Qtd</th>
-          <th>Item</th><th>Status</th><th>Produção</th><th>Arte</th>
+        <thead><tr><th class="dir col-qtd">Qtd</th>
+          <th>Item</th><th>Status</th>${veFornecedor() ? '<th>Produção</th>' : ''}<th>Arte</th>
           ${pode('ve_valores') ? '<th class="dir">Valor</th>' : ''}${pode('ve_custo') ? '<th class="dir">Custo</th>' : ''}<th></th></tr></thead>
         <tbody>${p.itens.map(i => `
           <tr>
-            <td class="dir num" style="white-space:nowrap"><b>${num(i.quantidade)}</b> <span class="small muted">un.</span></td>
-            <td><b>${esc(i.descricao)}</b>${linkArte(i)}<div class="small muted">${[i.especificacao ? esc(i.especificacao) : '', i.categoria_nome ? '<span title="' + esc(i.categoria_nome) + '">' + esc(catCurta(i.categoria_nome)) + '</span>' : ''].filter(Boolean).join(' · ')}</div>
+            <td class="dir num col-qtd"><b>${num(i.quantidade)}</b> <span class="small muted">un.</span></td>
+            <td><b>${esc(i.descricao)}</b>${linkArte(i)}${i.especificacao ? `<div class="small muted">${esc(i.especificacao)}</div>` : ''}
                 ${i.observacao ? `<div class="small" style="margin-top:4px"><span class="muted">Obs. interna:</span> ${esc(i.observacao)}</div>` : ''}${infoAcabamento(i)}
                 ${i.status === 'cancelado' && i.cancel_motivo ? `<div class="small" style="margin-top:4px;color:var(--vermelho)">Cancelado: ${esc(i.cancel_motivo)}</div>` : ''}
                 ${i.cancel_solicitado_em && i.status !== 'cancelado' ? `<div class="alerta small" style="margin-top:6px;padding:6px 10px"><b>Pedido de cancelamento</b> por ${esc(i.cancel_solicitado_por_nome || '')}: ${esc(i.cancel_motivo || '')}
@@ -189,14 +189,14 @@ rota('pedido', async (id, el) => {
                 ${i.urgencia && i.status !== 'cancelado' && ordemStatus(i.status) < 8 ? `<div style="margin-top:4px">${badgeUrgencia(i.urgencia)}
                   ${p.pode_urgencia && !cancelado ? `<button class="btn link peq" onclick="modalUrgenciaItem('${i.id}')">${urgenteProducao(i.urgencia) ? 'Urgência' : 'Subir urgência'}</button>
                   <button class="btn link peq" onclick="modalDigitalItem('${i.id}')">Digital</button>` : ''}</div>` : ''}</td>
-            <td class="small">${veFornecedor() ? (i.fornecedor_nome ? esc(i.fornecedor_nome) : '<span class="muted">Sem fornecedor</span>') : ''}
+            ${veFornecedor() ? `<td class="small">${i.fornecedor_nome ? esc(i.fornecedor_nome) : '<span class="muted">Sem fornecedor</span>'}
                 ${i.codigo_producao ? `<div>Cód. fornecedor ${esc(i.codigo_producao)}</div>` : ''}
-                ${i.prazo_producao ? `<div style="${i.producao_atrasada ? 'color:var(--vermelho);font-weight:500' : ''}">Prev. produção ${data(i.prazo_producao)}</div>` : ''}</td>
+                ${i.prazo_producao ? `<div style="${i.producao_atrasada ? 'color:var(--vermelho);font-weight:500' : ''}">Prev. produção ${data(i.prazo_producao)}</div>` : ''}</td>` : ''}
             <td class="small">${i.arte_url ? `<a href="${esc(i.arte_url)}" target="_blank" rel="noopener">Prova</a><br>` : ''}
                 ${i.arte_drive_url ? `<a href="${esc(i.arte_drive_url)}" target="_blank" rel="noopener">Drive</a><br>` : ''}
                 ${!i.arte_url && !i.arte_drive_url ? '<span class="muted">—</span>' : ''}</td>
             ${pode('ve_valores') ? `<td class="dir num">${brl(i.valor_total)}<div class="small muted">${unitario(i.valor_total, i.quantidade)} un</div></td>` : ''}
-            ${pode('ve_custo') ? `<td class="dir num">${i.custo != null ? brl(i.custo) : '<span class="muted">—</span>'}${i.lucro && i.status !== 'cancelado' ? `<div>${linhaLucro(i.lucro, i.id)}</div>` : ''}</td>` : ''}
+            ${pode('ve_custo') ? `<td class="dir num">${i.custo != null ? brl(i.custo) : '<span class="muted">—</span>'}${i.lucro && i.status !== 'cancelado' ? `<div>${lucroCurto(i.lucro, i.id)}</div>` : ''}</td>` : ''}
             <td class="dir" style="white-space:nowrap">${i.status !== 'cancelado' ? `<button class="btn peq" onclick="modalItem('${i.id}')">Editar</button>` : ''}
               ${podeCancelarItem(p, i) ? `<button class="btn peq perigo" onclick="modalCancelarItem('${i.id}')">Cancelar item</button>` : ''}
               ${i.status === 'cancelado' && p.status !== 'cancelado' && (pode('cria_pedidos') || p.confirma_producao) ? `<button class="btn peq" onclick="excluirItemCancelado('${i.id}')">Excluir</button>` : ''}</td>

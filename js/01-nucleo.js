@@ -740,6 +740,15 @@ function linhaLucro(l, chave) {
     <span class="lucro-menos">−${brl(l.descontado)}</span>${pct !== null ? ` <span class="${cls}">(${String(pct).replace('.', ',')}%)</span>` : ''}${Number(l.sem_custo_qtd) ? ` <span class="lucro-amb">· parcial: ${esc(l.sem_custo_qtd)} sem custo</span>` : ''}
     · <a href="#" class="lucro-ver" data-lucro="${esc(chave)}">ver cálculo</a></span>`;
 }
+// (10/12) versão curta para as linhas das tabelas: só a margem em %, que abre o cálculo ao clicar (é só referência)
+function lucroCurto(l, chave) {
+  if (!l) return '';
+  if (l.sem_custo) return '<span class="small muted">sem custo</span>';
+  LUCROS.set(String(chave), l);
+  const pct = l.pct === null || l.pct === undefined ? null : Number(l.pct);
+  const cls = pct === null ? '' : pct < 0 ? 'lucro-menos' : pct < Number(l.minimo_pct) ? 'lucro-amb' : 'lucro-mais';
+  return `<a href="#" class="lucro-ver small ${cls}" data-lucro="${esc(chave)}" title="Lucro estimado ${esc(brl(Number(l.lucro)))} · clique para ver o cálculo">Lucro ${pct !== null ? String(pct).replace('.', ',') + '%' : brl(Number(l.lucro))}</a>`;
+}
 function modalLucro(l) {
   if (!l) return;
   const pedido = l.itens_qtd !== undefined;
