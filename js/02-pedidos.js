@@ -181,7 +181,7 @@ rota('pedido', async (id, el) => {
       ${cancelado ? `<div class="alerta erro" style="margin-bottom:14px">${p.cancelado_em ? `Cancelado em ${dataHora(p.cancelado_em)}. Motivo: ${esc(p.motivo_cancelamento || '—')}. Todos os itens foram parados.` : 'Todos os itens deste pedido foram cancelados.'}</div>` : trilhoGrande(p)}
       <div class="grade g4" style="margin-top:18px">
         <div><div class="small muted">Vendedor</div>${esc(p.vendedor_nome)}</div>
-        <div><div class="small muted">Entrega</div>${p.forma_entrega === 'entrega' ? 'Entregar no cliente' : 'Cliente retira no balcão'}${p.endereco_entrega ? `<div class="small muted">${esc(p.endereco_entrega)}</div>` : ''}</div>
+        <div><div class="small muted">Entrega</div>${p.forma_entrega === 'entrega' ? 'Entregar no cliente' : 'Cliente retira no balcão'}${p.forma_entrega === 'entrega' ? htmlEntregaEscolhida(p) : ''}${p.endereco_entrega ? `<div class="small muted">${esc(p.endereco_entrega)}</div>` : ''}</div>
         <div><div class="small muted">Previsão para o cliente</div>${data(p.data_prevista_entrega)}
           <div class="small muted">Entrega leva ${p.dias_entrega_efetivo ?? '—'} ${Number(p.dias_entrega_efetivo) === 1 ? 'dia útil' : 'dias úteis'}${p.dias_entrega == null ? ' (padrão)' : ''}
             ${p.pode_urgencia && !cancelado ? `<button class="btn link peq" onclick="modalDiasEntrega()">alterar</button>` : ''}</div></div>
@@ -686,9 +686,15 @@ async function reativarPedido() {
 
 // V10: abre o Novo pedido já preenchido (sem previsão e sem forma de pagamento, que o vendedor confere)
 // comArtes (23/11): cada item leva o item de origem; ao criar, a arte final dele é copiada para o item novo
+// A1b: nome do endereço de entrega e quem recebe (o texto do endereço vem logo abaixo)
+function htmlEntregaEscolhida(p) {
+  const e = p.entrega_endereco; if (!e) return '';
+  const quem = [e.contato, e.telefone && fmtTel(e.telefone)].filter(Boolean).join(' · ');
+  return `<div class="small"><b>${esc(e.nome)}</b>${quem ? ' · Recebe: ' + esc(quem) : ''}</div>`;
+}
 function repetirPedido(pedido, comArtes = false) {
   const p = pedido || S.vistaAtual.dados;
-  S.cache.repetir = { numero: p.numero, comArtes, cliente: p.cliente, forma_entrega: p.forma_entrega, endereco_entrega: p.endereco_entrega,
+  S.cache.repetir = { numero: p.numero, comArtes, cliente: p.cliente, forma_entrega: p.forma_entrega, endereco_entrega: p.endereco_entrega, entrega_endereco_id: p.entrega_endereco_id,
     observacoes: p.observacoes, observacao_geral: p.observacao_geral, desconto: p.desconto, desconto_percentual: p.desconto_percentual, frete: p.frete,
     itens: (p.itens || []).filter(i => i.status !== 'cancelado').map(i => ({ descricao: i.descricao, categoria_id: i.categoria_id, observacao: i.observacao, quantidade: i.quantidade,
       valor_total: i.valor_total, status: comArtes ? '__copiar' : 'arte_a_fazer', precisa_acabamento: i.precisa_acabamento, acabamento_por: i.acabamento_por,
@@ -778,7 +784,7 @@ function modalEditarPedido() {
       <label class="campo" style="grid-column:1/-1">Observação geral <span class="muted">(aparece para o cliente)</span><textarea name="observacao_geral">${esc(p.observacao_geral || '')}</textarea></label>
     </form>`, rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar alterações</button>`,
     aoAbrir: el => { descEP = ligarDesconto(el, 'ep-desc', () => Number(p.valor_itens || 0));
-      if (!saiuParaEntrega(p)) { const e = ligarEntrega(el); if (p.forma_entrega !== 'entrega' && p.cliente) e.definirCliente(p.cliente); } } });
+      if (!saiuParaEntrega(p)) ligarEntrega(el, p.cliente); } });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   m.el.querySelector('[data-s]').onclick = async () => {
     try { descEP.validar(); } catch (e) { return toast(e.message, true); }

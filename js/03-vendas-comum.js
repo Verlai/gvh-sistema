@@ -1071,23 +1071,56 @@ function editorItens(alvo, itensIniciais, { comStatus = false, aoMudar, comDigit
   return pegar;
 }
 
-/* ---------- ENTREGA (V3) — novo pedido, editar pedido, alterar entrega e conversão de orçamento ---------- */
+/* ---------- ENTREGA (V3) — novo pedido, editar pedido, alterar entrega e conversão de orçamento ----------
+   A1b (D246): com cliente escolhido, a entrega é um dos endereços de entrega dele (um só por pedido, entrega_endereco_id).
+   "Novo endereço" cadastra no cliente ali mesmo. Sem cliente (orçamento avulso), o endereço é escrito à mão como antes.
+   O banco confere o endereço e grava o texto (fn_entrega_resolver). */
 function htmlEntrega(v = {}) {
   const forma = v.forma_entrega || 'retirada';
   return `<div data-ent style="grid-column:1/-1">
     <input type="hidden" name="forma_entrega" value="${forma}"><input type="hidden" name="endereco_entrega" value="${esc(v.endereco_entrega || '')}">
+    <input type="hidden" name="entrega_endereco_id" value="${esc(forma === 'entrega' ? v.entrega_endereco_id || '' : '')}">
     <div class="chips" data-ent-forma><button type="button" class="chip" data-ent="retirada">Retira no balcão</button><button type="button" class="chip" data-ent="entrega">Entregar no cliente</button></div>
     <div data-ent-corpo style="margin-top:10px"></div></div>`;
 }
-function ligarEntrega(el) {
+function ligarEntrega(el, clienteIni) {
   const raiz = el.querySelector('[data-ent]');
-  const hForma = raiz.querySelector('[name=forma_entrega]'), hEnd = raiz.querySelector('[name=endereco_entrega]');
+  const hForma = raiz.querySelector('[name=forma_entrega]'), hEnd = raiz.querySelector('[name=endereco_entrega]'), hId = raiz.querySelector('[name=entrega_endereco_id]');
   const corpo = raiz.querySelector('[data-ent-corpo]');
-  let endEntrega = hForma.value === 'entrega' ? hEnd.value : '', manual = !!endEntrega, cepInfo = null;
+  let endEntrega = hForma.value === 'entrega' ? hEnd.value : '', cepInfo = null;
+  let cli = null, ends = null, endId = hId.value, vez = 0;
+  const textoAntes = hForma.value === 'entrega' && !endId ? hEnd.value : '';   // pedido antigo: endereço escrito à mão
+  const carregar = async () => {
+    const v = ++vez;
+    let l = [];
+    try { l = (await api('obter_cliente', { id: cli.id }, true, true)).cliente?.enderecos || []; } catch {}
+    if (v !== vez) return;
+    ends = l; render();
+  };
+  const quem = e => [e.contato, e.telefone && fmtTel(e.telefone)].filter(Boolean).join(' · ');
+  const renderLista = () => {
+    if (!ends) { corpo.innerHTML = '<div class="small muted">Carregando os endereços do cliente…</div>'; carregar(); return; }
+    const l = ends.filter(e => e.entrega);
+    if (!endId && !textoAntes && l.length) endId = l[0].id;   // o primeiro endereço de entrega já vem escolhido
+    const atual = l.find(e => e.id === endId);
+    hId.value = endId || '';
+    if (atual) hEnd.value = enderecoCliente(atual); else if (!endId) hEnd.value = textoAntes;   // orçamento antigo guarda o texto até escolher
+    corpo.innerHTML = `${textoAntes && !endId ? `<div class="alerta" style="margin-bottom:6px">Endereço escrito antes: ${esc(textoAntes)}. Escolha o endereço na lista.</div>` : ''}
+      ${endId && !atual ? `<div class="alerta" style="margin-bottom:6px">O endereço escolhido antes saiu da lista de entrega do cliente: ${esc(hEnd.value)}. Escolha outro ou deixe como está.</div>` : ''}
+      ${l.map(e => `<button type="button" class="end-linha end-opc${e.id === endId ? ' ativo' : ''}" data-eid="${esc(e.id)}">
+          <b>${esc(e.nome)}</b><span class="small muted cortar">${esc(enderecoCliente(e))}${quem(e) ? ' · Recebe: ' + esc(quem(e)) : ''}</span>
+          ${e.lat == null ? '<span class="small muted">sem ponto no mapa</span>' : ''}</button>`).join('')
+        || '<div class="small muted" style="margin-bottom:6px">Este cliente não tem endereço de entrega. Cadastre um.</div>'}
+      <button type="button" class="btn peq" data-ent-novo>Novo endereço</button>`;
+    corpo.querySelectorAll('[data-eid]').forEach(b => b.onclick = () => { endId = b.dataset.eid; render(); });
+    corpo.querySelector('[data-ent-novo]').onclick = () => modalNovoEndereco(cli, e => { ends.push(e); endId = e.id; render(); });
+  };
   const render = () => {
     const f = hForma.value;
     raiz.querySelectorAll('[data-ent-forma] .chip').forEach(b => b.classList.toggle('ativo', b.dataset.ent === f));
-    if (f === 'retirada') { hEnd.value = EMPRESA.endereco; corpo.innerHTML = `<div class="small">Balcão: ${esc(EMPRESA.endereco)}</div>`; return; }
+    if (f === 'retirada') { hEnd.value = balcaoTexto(); hId.value = ''; corpo.innerHTML = `<div class="small">Balcão: ${esc(balcaoTexto())}</div>`; return; }
+    if (cli) return renderLista();
+    hId.value = '';
     hEnd.value = endEntrega;
     corpo.innerHTML = `<div class="grade g4">
         <label class="campo">CEP<input type="text" data-e="cep" maxlength="9" inputmode="numeric" placeholder="Buscar endereço"></label>
@@ -1100,9 +1133,9 @@ function ligarEntrega(el) {
       if (!cepInfo) return;
       const c = cepInfo, num = q('num').value.trim(), comp = q('comp').value.trim();
       endEntrega = [`${c.street || ''}${num ? ', ' + num : ''}`.trim(), comp, c.neighborhood, c.city && `${c.city}/${c.state}`, 'CEP ' + c.cep].filter(Boolean).join(' · ');
-      q('end').value = endEntrega; hEnd.value = endEntrega; manual = true;
+      q('end').value = endEntrega; hEnd.value = endEntrega;
     };
-    q('end').oninput = () => { endEntrega = q('end').value; hEnd.value = endEntrega; manual = true; };
+    q('end').oninput = () => { endEntrega = q('end').value; hEnd.value = endEntrega; };
     q('num').oninput = q('comp').oninput = montar;
     q('cep').oninput = async () => {
       const cep = q('cep').value.replace(/\D/g, ''); if (cep.length !== 8) return;
@@ -1113,13 +1146,17 @@ function ligarEntrega(el) {
       } catch { cepInfo = null; q('dica').textContent = 'CEP não encontrado. Escreva o endereço completo.'; }
     };
   };
-  raiz.querySelectorAll('[data-ent-forma] .chip').forEach(b => b.onclick = () => { hForma.value = b.dataset.ent; render(); });
-  render();
-  return {
-    forma: () => hForma.value,
-    endereco: () => hEnd.value,
-    definirCliente: c => { if (manual) return; endEntrega = c ? enderecoCliente(c) : ''; cepInfo = null; render(); }
+  // troca de cliente: o endereço escolhido era do outro cliente e sai
+  const definirCliente = c => {
+    const novo = c && c.id ? c : null;
+    if ((novo?.id || null) === (cli?.id || null)) return render();
+    if (cli) endId = '';
+    cli = novo; ends = null; vez++;
+    render();
   };
+  raiz.querySelectorAll('[data-ent-forma] .chip').forEach(b => b.onclick = () => { hForma.value = b.dataset.ent; render(); });
+  definirCliente(clienteIni);
+  return { forma: () => hForma.value, endereco: () => hEnd.value, enderecoId: () => hId.value, definirCliente };
 }
 const somaDiasUteis = (d, n) => { const x = new Date(d + 'T12:00:00'); let k = 0; while (k < n) { x.setDate(x.getDate() + 1); if (x.getDay() % 6) k++; } return x.toISOString().slice(0, 10); };
 const textoPrazo = n => n ? `${n} ${Number(n) === 1 ? 'dia útil' : 'dias úteis'} após entrar em produção` : '';
@@ -1156,7 +1193,7 @@ const freteGratis = o => o.frete_gratis ?? (o.forma_entrega === 'entrega' && !Nu
 const SELO_FRETE = `<div style="display:inline-block;margin-top:10px;padding:6px 16px;border:2px solid #00a986;color:#00a986;border-radius:6px;font-weight:700;letter-spacing:1.5px;font-size:12pt;transform:rotate(-2deg)">FRETE GRÁTIS</div>`;
 function blocosProposta(o) {
   const ent = o.forma_entrega === 'entrega' ? `Entrega no endereço: ${o.endereco_entrega || 'a combinar'}`
-            : o.forma_entrega === 'retirada' ? `Retirada no balcão: ${EMPRESA.endereco}` : '';
+            : o.forma_entrega === 'retirada' ? `Retirada no balcão: ${balcaoTexto()}` : '';
   return `${o.prazo_dias_uteis ? `<div class="bloco"><div class="rot">Prazo</div><p>${esc(textoPrazo(o.prazo_dias_uteis))}</p></div>` : ''}
     ${ent || o.observacoes_entrega ? `<div class="bloco"><div class="rot">Entrega</div>${ent ? `<p>${esc(ent)}</p>` : ''}${o.observacoes_entrega ? `<p style="margin-top:4px">${esc(o.observacoes_entrega)}</p>` : ''}</div>` : ''}`;
 }
@@ -1166,7 +1203,7 @@ function modalAlterarEntrega() {
   if (saiuParaEntrega(p)) return toast('O pedido já saiu para entrega. O endereço não pode mais ser alterado.', true);
   const m = abrirModal({ titulo: `Entrega do pedido ${p.numero}`, corpo: `<form id="f-ent" class="grade g2">${htmlEntrega(p)}</form>`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar entrega</button>`,
-    aoAbrir: el => ligarEntrega(el) });
+    aoAbrir: el => ligarEntrega(el, p.cliente) });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   m.el.querySelector('[data-s]').onclick = async () => {
     await api('editar_pedido', { id: p.id, ...formDados($('#f-ent', m.el)) }); m.fechar(); toast('Entrega atualizada.'); recarregar();

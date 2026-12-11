@@ -118,7 +118,7 @@ rota('novo', async (_p, el) => {
       const f = formDados($('#f-np'));
       let pag; try { pag = await coletarPagamento(); } catch (e) { return toast(e.message, true); }
       const d = { cliente_id: cliente?.id || '', cliente_nome: cliente ? '' : nomeCli, itens, ...descNP.dados(), desconto_pix: $('#np-pix').checked, frete: $('#np-frete').value,
-        validade: $('#np-validade').value, observacoes: $('#np-obs-geral').value, observacoes_entrega: f.observacoes, forma_entrega: f.forma_entrega, endereco_entrega: f.endereco_entrega,
+        validade: $('#np-validade').value, observacoes: $('#np-obs-geral').value, observacoes_entrega: f.observacoes, forma_entrega: f.forma_entrega, endereco_entrega: f.endereco_entrega, entrega_endereco_id: f.entrega_endereco_id,
         prazo_dias_uteis: $('#np-prazo').value, forma_pagamento: pag?.forma_pagamento || '', forma_pagamento_obs: pag?.forma_pagamento_obs || '',
         pagamento_detalhe: pag?.pagamento_detalhe || null, condicoes_pagamento: pag ? pag.resumo : '' };
       $('#np-salvar').disabled = true;
@@ -203,7 +203,7 @@ function modalConversao(o, cliente) {
       <label class="campo">Previsão de entrega *<input type="date" id="conv-prev" required value="${prev0}">
         ${o.prazo_dias_uteis ? `<span class="small muted">Prazo do orçamento: ${esc(textoPrazo(o.prazo_dias_uteis))}. Confira a data.</span>` : ''}</label>
     </div>
-    <div class="grade g2" style="margin-top:8px" id="conv-ent">${htmlEntrega({ forma_entrega: o.forma_entrega, endereco_entrega: o.endereco_entrega })}</div>
+    <div class="grade g2" style="margin-top:8px" id="conv-ent">${htmlEntrega({ forma_entrega: o.forma_entrega, endereco_entrega: o.endereco_entrega, entrega_endereco_id: o.entrega_endereco_id })}</div>
     ${o.observacoes_entrega ? `<div class="small" style="margin-top:6px"><span class="muted">Observações da entrega:</span> ${esc(o.observacoes_entrega)}</div>` : ''}
     ${o.observacoes ? `<div class="small" style="margin-top:4px"><span class="muted">Observação geral:</span> ${esc(o.observacoes)}</div>` : ''}
     <h3 style="margin:16px 0 8px">Forma de Pagamento *</h3><div id="conv-pag">${htmlFormaPagamento({ autorizar: true })}</div>
@@ -227,8 +227,7 @@ function modalConversao(o, cliente) {
         el.querySelector('[data-fp-raiz]').addEventListener('fp-forma', ajustarPix);
         cx.onchange = ajustarPix; ajustarPix();
       }
-      ent = ligarEntrega(el.querySelector('#conv-ent'));
-      if (!o.forma_entrega) ent.definirCliente(cliente);
+      ent = ligarEntrega(el.querySelector('#conv-ent'), cliente);
     } });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   const bt = m.el.querySelector('[data-s]');
@@ -240,7 +239,7 @@ function modalConversao(o, cliente) {
     bt.disabled = true;
     try {
       const r = await api('converter_orcamento', { id: o.id, cliente_id: o.cliente_id ? undefined : cliente.id, status_itens,
-        data_prevista_entrega: prev, forma_entrega: ent.forma(), endereco_entrega: ent.endereco(), recebimentos: pag.recebimentos,
+        data_prevista_entrega: prev, forma_entrega: ent.forma(), endereco_entrega: ent.endereco(), entrega_endereco_id: ent.enderecoId(), recebimentos: pag.recebimentos,
         forma_pagamento: pag.forma_pagamento, forma_pagamento_obs: pag.forma_pagamento_obs, desconto_pix: pixAtivo(),
         autoriza_sem_pagamento: pag.autoriza_sem_pagamento, condicoes_pagamento: pag.resumo, confirma_atraso: at.confirma });
       m.fechar(); await finalizarPagamento(pag, r); toast(`Pedido ${r.numero} criado.`); descartarVista('orcamento/' + o.id); location.hash = '#/pedido/' + r.id;
@@ -337,7 +336,7 @@ rota('orcamento', async (id, el) => {
     <div class="painel"><label class="campo">Observação geral <span class="muted small">(aparece para o cliente)</span><textarea id="o-obs-geral" ${travado ? 'disabled' : ''}>${esc(o.observacoes || '')}</textarea></label></div>
     ${!travado ? `<div style="display:flex;justify-content:flex-end;margin-top:16px"><button class="btn prim" id="o-salvar">Salvar orçamento</button></div>` : ''}`;
   const entOrc = ligarEntrega($('#f-orc', el));
-  const mostrarCli = c => { cliente = c; if (c && !travado) entOrc.definirCliente(c); $('#o-cli-esc', el).innerHTML = c ? `<b>${esc(c.nome_fantasia || c.nome)}</b> <span class="muted">${esc(fmtDoc(c.cpf_cnpj))}</span>${!travado ? ' <button type="button" class="btn link peq" id="o-cli-limpar">Trocar</button>' : ''}${c.observacoes ? `<div class="alerta" style="margin-top:6px"><b>Observação do cliente:</b> ${esc(c.observacoes)}</div>` : ''}` : '<span class="muted small">Nenhum cliente cadastrado escolhido.</span>'; $('#o-cli', el).value = '';
+  const mostrarCli = c => { cliente = c; if (!travado) entOrc.definirCliente(c); $('#o-cli-esc', el).innerHTML = c ? `<b>${esc(c.nome_fantasia || c.nome)}</b> <span class="muted">${esc(fmtDoc(c.cpf_cnpj))}</span>${!travado ? ' <button type="button" class="btn link peq" id="o-cli-limpar">Trocar</button>' : ''}${c.observacoes ? `<div class="alerta" style="margin-top:6px"><b>Observação do cliente:</b> ${esc(c.observacoes)}</div>` : ''}` : '<span class="muted small">Nenhum cliente cadastrado escolhido.</span>'; $('#o-cli', el).value = '';
     $('#o-cli-nome-box', el).classList.toggle('hidden', !!c); if (c) $('#o-cli-nome', el).value = '';
     const lp = $('#o-cli-limpar', el); if (lp) lp.onclick = () => mostrarCli(null); };
   mostrarCli(cliente); ligarBuscaCliente($('#o-cli', el), mostrarCli);
@@ -424,7 +423,7 @@ function imprimirResumoPedido() {
   const linhasCli = [c.nome_fantasia ? c.nome : '', c.cpf_cnpj ? `${c.tipo_pessoa === 'PF' ? 'CPF' : 'CNPJ'} ${fmtDoc(c.cpf_cnpj)}` : '',
     [c.telefone ? fmtTel(c.telefone) : '', c.email].filter(Boolean).join(' · ')].filter(Boolean);
   const empresaLinhas = [EMPRESA.cnpj && 'CNPJ ' + EMPRESA.cnpj, EMPRESA.endereco, [EMPRESA.telefone, p.vendedor_email || EMPRESA.email].filter(Boolean).join(' · '), EMPRESA.site].filter(Boolean);
-  const ent = p.forma_entrega === 'entrega' ? `Entrega no endereço: ${p.endereco_entrega || 'a combinar'}` : `Retirada no balcão: ${EMPRESA.endereco}`;
+  const ent = p.forma_entrega === 'entrega' ? `Entrega no endereço: ${p.endereco_entrega || 'a combinar'}` : `Retirada no balcão: ${balcaoTexto()}`;
   const pago = Number(p.valor_pago || 0), aberto = Number(p.valor_em_aberto || 0);
   const logo = $('#logo-gvh', document)?.src || '';
   const titulo = `Pedido ${p.numero} - ${nomeCli}`.replace(/[\\/:*?"<>|]/g, '');

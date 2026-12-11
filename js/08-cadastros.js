@@ -172,8 +172,8 @@ rota('fornecedores', async (_p, el) => {
   definirTopoEm(el, 'Fornecedores', `<button class="btn prim" onclick="modalFornecedor(null, recarregar)">Novo fornecedor</button>`);
   await carregarBase();
   const l = S.base.fornecedores;
-  el.innerHTML = `<div class="painel">${l.length ? `<div class="tabela-wrap"><table><thead><tr><th>Fornecedor</th><th>Categoria</th><th>Site</th><th>Login</th><th></th></tr></thead><tbody>
-    ${l.map(f => `<tr class="clicavel" onclick="modalFornecedor('${f.id}', recarregar)"><td><b>${esc(f.nome)}</b></td>
+  el.innerHTML = `${htmlBalcao()}<div class="painel">${l.length ? `<div class="tabela-wrap"><table><thead><tr><th>Fornecedor</th><th>Categoria</th><th>Site</th><th>Login</th><th></th></tr></thead><tbody>
+    ${l.map(f => `<tr class="clicavel" onclick="modalFornecedor('${f.id}', recarregar)"><td><b>${esc(f.nome)}</b>${f.logradouro ? `<div class="small muted">${esc(enderecoCliente(f))}</div>` : ''}</td>
       <td>${f.categoria ? esc(CAT_FORN[f.categoria]) : '<span class="muted">—</span>'}</td>
       <td class="small">${esc(f.site || '—')}</td>
       <td class="small">${esc(f.login_site || '—')}${f.tem_senha ? ' · senha cadastrada' : ''}</td>
@@ -189,11 +189,16 @@ function modalFornecedor(id, aoSalvar) {
     <label class="campo">Login do site<input type="text" name="login_site" value="${esc(f.login_site || '')}" autocomplete="off"></label>
     <label class="campo">Senha do site<input type="password" name="senha_site" autocomplete="new-password" placeholder="${f.tem_senha ? 'Deixe em branco para manter' : ''}"></label>
     ${id ? `<label class="check" style="grid-column:1/-1"><input type="checkbox" name="ativo" value="true" ${f.ativo ? 'checked' : ''}> Ativo</label>` : ''}
-    <p class="small muted" style="grid-column:1/-1;margin:0">A senha fica criptografada no banco e só aparece para quem cuida da pré-impressão e da produção.</p></form>`,
+    <p class="small muted" style="grid-column:1/-1;margin:0">A senha fica criptografada no banco e só aparece para quem cuida da pré-impressão e da produção.</p>
+    <div style="grid-column:1/-1" data-forn-end></div></form>`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar fornecedor</button>` });
+  // A1b (D246): endereço para buscar pedidos (parada da rota), com ponto no mapa
+  const endF = Object.fromEntries([...CAMPOS_END, 'lat', 'lng'].map(k => [k, f[k] ?? ''])); endF.place_id = f.google_place_id || null;
+  const edEnd = editorEnderecos(m.el.querySelector('[data-forn-end]'), endVazio(endF) ? [] : [endF], true, { unico: true, titulo: 'Endereço (para buscar os pedidos)' });
   m.el.querySelector('[data-v]').onclick = m.fechar;
   m.el.querySelector('[data-s]').onclick = async () => {
     const d = formDados($('#f-forn', m.el));
+    const [end] = await edEnd.coletar(); d.endereco = end || {};
     if (!d.nome.trim()) return toast('Informe o nome do fornecedor.', true);
     if (!d.categoria) return toast('Escolha a categoria do fornecedor.', true);
     if (!d.senha_site) delete d.senha_site;
