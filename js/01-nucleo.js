@@ -98,7 +98,7 @@ async function api(acao, dados = {}, silencioso = false, semBarra = false) {
       if (j && j.codigo) err.codigo = j.codigo;
       throw err;
     }
-    if (!/^(login|sessao|base|resumo|listar_|obter_|buscar_|artes_pagamentos|arte_arquivo|comprovante_arquivo|calcular_preco|conferir_produto|verificar_documento|ncm_consultar|fornecedor_senha|orc_publico|prova_publica$|prova_publica_imagem|previa_cancelamento|gabaritos$|gabarito_historico$|gabarito_drive$|tarefas$|tarefa_salvar$|item_arte_previa$|banco_movimentos$|inter_boleto_pdf$|plano_contas$|classificar_lista$|resultado_mes$|resultado_competencia$|painel_dia$|lucro_pedidos$|fornecedores_saldo$|fornecedor_extrato$|cobranca_painel$|cobranca_anotacoes$|contas_pagar$|conta_pagar_ler$|conta_pagar_saidas$|cp_beneficiarios$|cp_beneficiario_senha$|cp_conta_senha$|cp_email$|usuarios_salarios$|salario_ver$|config_publica$)/.test(acao) && acao !== 'cadastro_publico' && !(acao === 'feriados' && !dados.salvar && !dados.excluir)) marcarTelasDesatualizadas();
+    if (!/^(login|sessao|base|resumo|listar_|obter_|buscar_|artes_pagamentos|arte_arquivo|comprovante_arquivo|calcular_preco|conferir_produto|verificar_documento|ncm_consultar|fornecedor_senha|orc_publico|prova_publica$|prova_publica_imagem|previa_cancelamento|gabaritos$|gabarito_historico$|gabarito_drive$|tarefas$|tarefa_salvar$|item_arte_previa$|banco_movimentos$|inter_boleto_pdf$|plano_contas$|classificar_lista$|resultado_mes$|resultado_competencia$|painel_dia$|lucro_pedidos$|fornecedores_saldo$|fornecedor_extrato$|cobranca_painel$|cobranca_anotacoes$|contas_pagar$|conta_pagar_ler$|conta_pagar_saidas$|cp_beneficiarios$|cp_beneficiario_senha$|cp_conta_senha$|cp_email$|usuarios_salarios$|salario_ver$|config_publica$|rotas_montar$)/.test(acao) && acao !== 'cadastro_publico' && !(acao === 'feriados' && !dados.salvar && !dados.excluir)) marcarTelasDesatualizadas();
     return j;
   } catch (e) {
     if (!silencioso) toast(e.message === 'Failed to fetch' ? 'Sem conexão com o servidor.' : e.message, true);
@@ -396,7 +396,7 @@ async function rotear() {
   const chave = chaveRota();
   const [nome, ...resto] = chave.split('/');
   const param = resto.length ? decodeURIComponent(resto.join('/')) : null;
-  const nomeMenu = nome === 'novo' || nome === 'pedido' ? 'pedidos' : nome === 'orcamento' ? 'orcamentos'
+  const nomeMenu = nome === 'novo' || nome === 'pedido' ? 'pedidos' : nome === 'orcamento' ? 'orcamentos' : nome === 'rotas' ? 'expedicao'
     : nome === 'arte-pedido' ? (S.cache.voltarArte || (S.perm.so_painel_arte ? 'minhas-artes' : 'arte')) : nome;
   $$('#menu a', document).forEach(a => a.classList.toggle('ativo', a.dataset.rota === '#/' + nomeMenu));
   VISTAS.forEach(v => v.el.hidden = true);

@@ -530,6 +530,12 @@ const ETAPAS_EXP = [
   ['em_transporte', 'Em transporte', 'Saiu para o endereço do cliente'],
   ['aguardando_retirada', 'Aguardando retirada', 'No balcão, o cliente vem buscar']
 ];
+// (A2a, D255) abas da Expedição: a lista de hoje e "Montar rota" (só quem monta rota: perfis.monta_rota)
+function abasExpedicao(ativa) {
+  if (!pode('monta_rota')) return '';
+  return `<div class="chips abas-exp" style="margin-bottom:12px">${[['expedicao', 'Pedidos'], ['rotas', 'Montar rota']].map(([k, n]) =>
+    `<a class="chip ${k === ativa ? 'ativo' : ''}" href="#/${k}">${n}</a>`).join('')}</div>`;
+}
 rota('expedicao', async (_p, el) => {
   definirTopoEm(el, 'Expedição e entrega', `<button class="btn" onclick="recarregar()">Atualizar</button>`);
   const [r, rp] = await Promise.all([api('listar_itens', { status: ETAPAS_EXP.slice(1).map(e => e[0]) }),
@@ -543,7 +549,7 @@ rota('expedicao', async (_p, el) => {
     || String(a.numero).localeCompare(String(b.numero), 'pt', { numeric: true }));
   const qtd = k => todos.filter(p => p.itens.some(i => i.status === k)).length;
   const filtro = ETAPAS_EXP.some(e => e[0] === S.cache.expFiltro) ? S.cache.expFiltro : 'despachado';
-  el.innerHTML = `<div class="linha-form filtros" style="margin-bottom:12px;align-items:center">
+  el.innerHTML = `${abasExpedicao('expedicao')}<div class="linha-form filtros" style="margin-bottom:12px;align-items:center">
       <div class="chips" style="flex:3">
         ${ETAPAS_EXP.map(([k, t, d]) => `<button class="chip ${filtro === k ? 'ativo' : ''}" data-exp-f="${k}" title="${esc(d)}">${t} (${qtd(k)})</button>`).join('')}
       </div>

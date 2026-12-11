@@ -463,3 +463,57 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .end-opc:hover{border-color:#00a986}
 .end-opc.ativo{border-color:#00a986;background:#f0faf7}
 .end-opc.ativo::before{border-color:#00a986;background:#00a986;box-shadow:inset 0 0 0 2px #fff}
+
+/* ===== Montar rota (Módulo 5, A2a, D255–D259) ===== */
+.abas-exp a.chip{text-decoration:none;color:inherit}
+.abas-exp a.chip.ativo{color:#fff}
+.rt{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px;align-items:start}
+.rt-esq{padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 170px)}
+.rt-cab{display:flex;align-items:center;gap:8px}
+.rt-cab .btn{margin-left:auto}
+.rt-busca{width:100%;border:1px solid var(--linha);border-radius:var(--raio-s);padding:7px 10px}
+.rt-cards{overflow:auto;display:flex;flex-direction:column;gap:8px;min-height:120px;padding:2px;border-radius:var(--raio-s)}
+.rt-cards.rt-solta-sobre{outline:2px dashed var(--vermelho);outline-offset:-2px}
+.rt-card{background:#fff;border:1px solid var(--linha);border-left:4px solid var(--linha);border-radius:0;padding:8px 10px;cursor:grab;display:grid;gap:3px}
+.rt-card.prazo-atrasado{border-left-color:var(--vermelho)}
+.rt-card.prazo-hoje{border-left-color:#e3b23c}
+.rt-card.na-rota{background:var(--linha-2)}
+.rt-card-l1{display:flex;gap:6px;align-items:baseline;min-width:0}
+.rt-card-acoes{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.rt-card-acoes .small:first-child{margin-right:auto}
+.rt-legenda{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rt-cor{display:inline-block;width:10px;height:10px;border:1px solid var(--linha)}
+.rt-cor.atrasado{background:var(--vermelho)} .rt-cor.hoje{background:#e3b23c} .rt-cor.depois{background:#fff}
+.rt-dir{position:relative;min-height:calc(100vh - 170px)}
+.rt-mapa-slot{position:absolute;inset:0;border:1px solid var(--linha);border-radius:var(--raio);overflow:hidden;background:var(--linha-2)}
+.rt-mapa{width:100%;height:100%}
+.rt-painel{position:absolute;top:10px;left:10px;width:340px;max-height:calc(100% - 20px);overflow:auto;background:#fff;border:1px solid var(--linha);border-radius:var(--raio);padding:12px;box-shadow:0 4px 18px rgba(29,38,45,.12)}
+.rt-abas-rota{margin-bottom:8px}
+.rt-rota-cab{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.rt-rota-cab .btn{margin-left:auto}
+.rt-avisos{margin-bottom:8px}
+.rt-paradas{display:flex;flex-direction:column;min-height:48px;border-radius:var(--raio-s)}
+.rt-paradas.rt-fim{box-shadow:inset 0 -3px 0 var(--verde)}
+.rt-parada{display:flex;gap:8px;align-items:flex-start;padding:8px 4px;border-bottom:1px solid var(--linha-2);cursor:grab;background:#fff}
+.rt-parada:hover{background:var(--claro)}
+.rt-parada.rt-antes{box-shadow:inset 0 3px 0 var(--verde)}
+.rt-parada-txt{flex:1;min-width:0}
+.rt-letra{flex:none;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#fff;background:var(--verde)}
+.rt-parada.acao-retirar .rt-letra{background:var(--grafite)}
+.rt-parada.com-aviso .rt-letra{background:var(--ambar)}
+.rt-obs{font-style:italic;color:var(--texto-2)}
+.rt-ocu{display:flex;align-items:center;gap:6px}
+.rt-rota-pe{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
+.rt-colunas{display:flex;gap:12px;overflow-x:auto;align-items:flex-start;padding-bottom:6px}
+.rt-col{flex:0 0 300px;padding:12px}
+.rt-col-nova{display:flex;align-items:center;justify-content:center;min-height:120px;border:1px dashed var(--linha);border-radius:var(--raio)}
+.rt-texto{white-space:pre-wrap;background:var(--claro);border-radius:var(--raio-s);padding:8px 10px;margin:4px 0 0;font:inherit;font-size:12px}
+@media (max-width:900px){
+  .rt{grid-template-columns:1fr}
+  .rt-esq{max-height:none}
+  .rt-dir{min-height:0}
+  .rt-mapa-slot{position:relative;height:320px}
+  .rt-painel{position:static;width:auto;max-height:none;margin-top:12px;box-shadow:none}
+}
+.rt .cortar,.rt-card .cortar{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.rt .clicavel{cursor:pointer}
