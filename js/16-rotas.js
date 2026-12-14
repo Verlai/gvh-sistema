@@ -153,9 +153,18 @@ function rtHtmlColunas(r) {
 
 /* ---------- preço pela Lalamove (A3a, D272) ---------- */
 const rtLimite = () => rtDados?.limite_paradas || 16;
-const RT_VEIC = { MOTORCYCLE: 'Moto', CAR: 'Carro', LALAGO: 'LalaGo', UV_FIORINO: 'Utilitário (Fiorino)', VAN: 'Van', TRUCK330: 'Caminhão' };
+// veículos que a GVH usa, com o nome e as medidas que a Lalamove mostra no aplicativo (no Brasil a moto é LALAGO).
+// Os outros da lista da Lalamove (aluguel por hora etc.) não aparecem em "Mais veículos".
+const RT_VEIC = {
+  LALAGO: ['Moto (Lala Go)', '0,3 × 0,4 × 0,3 m · até 20 kg · documentos e pacotes pequenos'],
+  LALAPRO: ['Moto com baú (Lala Pro)', '0,4 × 0,4 × 0,3 m · até 20 kg · mais espaço que a Lala Go'],
+  HATCHBACK: ['Carro hatch', '1 × 0,7 × 0,6 m · até 200 kg · pacotes médios'],
+  CAR: ['Carro', '1,2 × 0,8 × 0,6 m · até 300 kg · mais espaço que o hatch'],
+  UV_FIORINO: ['Utilitário e pick-up', '1,8 × 1,3 × 1,1 m · até 500 kg'],
+  VAN: ['Van', '2,7 × 1,8 × 1,6 m · até 1.000 kg'],
+  TRUCK330: ['Carreto', '3 × 1,8 × 2 m · até 1.500 kg · materiais grandes e pesados'] };
 function rtNomeVeic(k, lista) {
-  return RT_VEIC[k] || (lista || []).find(v => v.key === k)?.descricao || String(k || '').toLowerCase().replace(/_/g, ' ');
+  return RT_VEIC[k]?.[0] || (lista || []).find(v => v.key === k)?.descricao || String(k || '').toLowerCase().replace(/_/g, ' ');
 }
 function rtHtmlPrecos(ro) {
   const L = ro.lalamove || {};
@@ -164,11 +173,11 @@ function rtHtmlPrecos(ro) {
   const val = i => i.situacao === 'ok' ? `<b>${esc(brl(i.preco))}</b>${i.distancia_m ? ` <span class="muted">· ${esc((i.distancia_m / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }))} km</span>` : ''}`
     : i.situacao === 'erro' ? `<span class="rt-semponto">${esc(i.erro || 'sem preço')}</span>` : '<span class="muted">cotando…</span>';
   const usados = new Set(itens.map(i => i.veiculo));
-  const mais = (L.veiculos || []).filter(v => !usados.has(v.key));
+  const mais = Object.keys(RT_VEIC).filter(k => !usados.has(k) && (L.veiculos || []).some(v => v.key === k));
   return `<div class="small muted">Preço na Lalamove (vale 5 minutos)</div>
-    ${itens.map(i => `<div class="rt-preco"><span>${esc(rtNomeVeic(i.veiculo, L.veiculos))}</span><span>${val(i)}</span></div>`).join('')}
+    ${itens.map(i => `<div class="rt-preco" title="${esc(RT_VEIC[i.veiculo]?.[1] || '')}"><span>${esc(rtNomeVeic(i.veiculo, L.veiculos))}</span><span>${val(i)}</span></div>`).join('')}
     ${mais.length ? `<details class="rt-mais"><summary class="small">Mais veículos</summary>
-      ${mais.map(v => `<button type="button" class="btn link peq" data-rt-veic="${esc(v.key)}" title="${esc([v.descricao, v.carga && 'até ' + v.carga + ' ' + (v.unidade || '')].filter(Boolean).join(' · '))}">${esc(rtNomeVeic(v.key, L.veiculos))}</button>`).join(' ')}</details>` : ''}`;
+      ${mais.map(k => `<button type="button" class="btn link peq" data-rt-veic="${esc(k)}" title="${esc(RT_VEIC[k][1])}">${esc(RT_VEIC[k][0])}</button>`).join(' ')}</details>` : ''}`;
 }
 // cota 1,5 s depois da última mudança; o banco devolve o preço guardado se a rota não mudou
 let rtCotaTimer = null, rtCotaVez = 0;
