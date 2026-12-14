@@ -494,6 +494,8 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .rt-add{margin:6px 0}
 .rt-add-caixa{display:grid;gap:6px;margin-top:4px}
 .rt-add-caixa[hidden]{display:none}
+.modal [data-l][hidden]{display:none}
+.rt-jan-abas{flex-wrap:wrap}
 .rt-add-caixa input{width:100%;border:1px solid var(--linha);border-radius:var(--raio-s);padding:7px 10px}
 .rt-add-res{display:grid;gap:2px}
 .rt-add-item{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 6px;text-align:left;border:1px solid var(--linha-2);background:#fff;border-radius:var(--raio-s);padding:6px 8px;cursor:pointer;font-size:13px}

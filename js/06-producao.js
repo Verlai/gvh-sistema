@@ -533,7 +533,7 @@ const ETAPAS_EXP = [
 // (A2a, D255) abas da Expedição: a lista de hoje e "Montar rota" (só quem monta rota: perfis.monta_rota)
 function abasExpedicao(ativa) {
   if (!pode('monta_rota')) return '';
-  return `<div class="chips abas-exp" style="margin-bottom:12px">${[['expedicao', 'Pedidos'], ['rotas', 'Montar rota']].map(([k, n]) =>
+  return `<div class="chips abas-exp" style="margin-bottom:12px">${[['expedicao', 'Pedidos'], ['rotas', 'Montar rota'], ['melhor-envio', 'Melhor Envio']].map(([k, n]) =>
     `<a class="chip ${k === ativa ? 'ativo' : ''}" href="#/${k}">${n}</a>`).join('')}</div>`;
 }
 rota('expedicao', async (_p, el) => {
