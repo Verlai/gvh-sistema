@@ -690,7 +690,7 @@ async function reativarPedido() {
 function htmlEntregaEscolhida(p) {
   const e = p.entrega_endereco; if (!e) return '';
   const quem = [e.contato, e.telefone && fmtTel(e.telefone)].filter(Boolean).join(' · ');
-  return `<div class="small"><b>${esc(e.nome)}</b>${quem ? ' · Recebe: ' + esc(quem) : ''}</div>`;
+  return `<div class="small"><b>${esc(e.nome)}</b>${quem ? ' · Recebe: ' + esc(quem) : ''} ${seloAlcance(e)}</div>`;
 }
 function repetirPedido(pedido, comArtes = false) {
   const p = pedido || S.vistaAtual.dados;

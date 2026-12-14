@@ -63,6 +63,17 @@ const endVazio = e => !CAMPOS_END.some(k => String(e[k] || '').trim());
 const seloPonto = e => e.lat != null && e.lat !== ''
   ? '<span class="small" title="Ponto no mapa encontrado">📍 no mapa</span>'
   : '<span class="small muted" title="Ao salvar, o sistema tenta achar o ponto no mapa">sem ponto no mapa</span>';
+// A3a (D280): o sistema faz uma cotação de teste de moto do balcão até o endereço; fora do alcance ganha o selo
+const seloAlcance = e => e && (e.lalamove_alcance === 'fora' || e.fora_alcance === true)
+  ? '<span class="mk mk-verm" title="A Lalamove não entrega neste endereço. Combine outra entrega com o cliente.">Fora do alcance da Lalamove</span>' : '';
+// confere o alcance dos endereços de entrega do cliente ainda não conferidos (uma vez por cliente enquanto a aba estiver aberta)
+async function conferirAlcance(clienteId, ends) {
+  if (!clienteId || !(ends || []).some(e => e.entrega && e.lat != null && e.lat !== '' && !e.lalamove_alcance)) return null;
+  const feitos = (S.cache.alcance ||= {});
+  if (feitos[clienteId] && Date.now() - feitos[clienteId] < 120000) return null;
+  feitos[clienteId] = Date.now();
+  try { return (await api('lalamove_alcance', { cliente_id: clienteId }, true, true)).enderecos || null; } catch { return null; }
+}
 
 /* Lista de endereços do cliente (janela do cliente). Resumo por endereço; um aberto por vez (princípio 11).
    (10/12, pedido do dono) Busca do Google primeiro; depois de escolher, só aparecem os campos que faltam (e o complemento).
@@ -82,7 +93,7 @@ function editorEnderecos(caixa, inicial, podeEditar, op = {}) {
   let aberto = U || lista.length === 1 ? 0 : -1;
   const linha = (e, k) => `<div class="end-linha clicavel" data-end-abrir="${k}" title="Clique para ver e editar">
       <b>${esc(e.nome || 'Endereço ' + (k + 1))}</b> ${e.cobranca ? badge('Cobrança', 'b-azul') : ''} ${e.entrega ? badge('Entrega', 'b-verde') : ''}
-      <span class="small muted cortar">${esc(enderecoCliente(e) || 'sem endereço')}</span> ${endVazio(e) ? '' : seloPonto(e)}<span class="seta">›</span></div>`;
+      <span class="small muted cortar">${esc(enderecoCliente(e) || 'sem endereço')}</span> ${endVazio(e) ? '' : seloPonto(e)} ${seloAlcance(e)}<span class="seta">›</span></div>`;
   const inp = (e, f, rot, extra = '', estilo = '') => `<label class="campo" ${estilo} ${CAMPOS_END.includes(f) && !mostra(e, f) ? 'hidden' : ''}>${rot}<input type="text" data-f="${f}" value="${esc(e[f] ?? '')}" ${extra} ${dis}></label>`;
   const cartao = (e, k) => `<div class="end-card" data-k="${k}">
       <div class="grade g3">

@@ -4,7 +4,9 @@
    À esquerda, o painel da rota: paradas 1, 2, 3 e "Adicionar destino" (pedido, balcão, fornecedor ou endereço).
    A janelinha de pedidos (Produção, Despachado, Expedição) flutua: arrasta-se pela barra e minimiza.
    "Ver rotas lado a lado" esconde o mapa e mostra as rotas em colunas.
-   Tudo o que é regra fica no banco (fn_rota_cards, fn_rota_sync, fn_rota_json); aqui só mostra e coleta. */
+   Tudo o que é regra fica no banco (fn_rota_cards, fn_rota_sync, fn_rota_json); aqui só mostra e coleta.
+   A3a (D272, D279, D280): preço de Moto e Carro pela Lalamove 1,5 s depois da última mudança (o banco guarda 5 min
+   e segura o limite por minuto); "Mais veículos" só ao clicar; no máximo 16 paradas; endereço fora do alcance apagado. */
 const RT = () => (S.cache.rt ||= { modo: 'mapa', rota: null, aba: 'expedicao', busca: '', jan: null });
 let rtEl = null, rtDados = null, rtArrasto = null;
 
@@ -64,7 +66,7 @@ function rtDesenhar(r) {
       ${rtHtmlJanela(r)}
     </div>`;
   rtLigar(el, r);
-  if (st.modo === 'mapa') rtMapa($('.rt-mapa-slot', el), r.rotas.find(x => x.id === st.rota));
+  if (st.modo === 'mapa') { rtMapa($('.rt-mapa-slot', el), r.rotas.find(x => x.id === st.rota)); rtCotarDepois(st.rota); }
 }
 
 // janelinha de pedidos (D264)
@@ -88,13 +90,14 @@ function rtHtmlJanela(r) {
     </div>`;
 }
 function rtHtmlLinha(c) {
-  const dica = [c.cliente, rtLugares(c), c.melhor_envio ? 'Vai pelo Melhor Envio (aba Melhor Envio)' : c.endereco,
+  const dica = [c.cliente, rtLugares(c), c.melhor_envio ? 'Vai pelo Melhor Envio (aba Melhor Envio)' : c.endereco, c.fora_alcance ? 'Fora do alcance da Lalamove' : '',
     c.falta_pagamento ? (c.falta_valor ? 'Falta ' + brl(c.falta_valor) : 'Falta pagamento') : '', c.entrega ? 'Entrega ' + data(c.entrega) : ''].filter(Boolean).join('\n');
-  return `<div class="rt-lin prazo-${esc(c.prazo)} ${c.rota_id ? 'na-rota' : ''} ${c.melhor_envio ? 'em-uso' : ''}" draggable="${c.melhor_envio ? 'false' : 'true'}" data-rt-card="${esc(c.id)}" title="${esc(dica)}">
+  return `<div class="rt-lin prazo-${esc(c.prazo)} ${c.rota_id ? 'na-rota' : ''} ${c.melhor_envio || c.fora_alcance ? 'em-uso' : ''}" draggable="${c.melhor_envio ? 'false' : 'true'}" data-rt-card="${esc(c.id)}" title="${esc(dica)}">
       <div class="rt-lin-1"><b>#${esc(c.numero)}</b><span class="cortar">${esc(c.cliente || '')}</span>
         ${c.falta_pagamento ? '<span class="rt-ico" title="Falta pagamento">$</span>' : ''}${c.melhor_envio ? '<span class="rt-ico me" title="Melhor Envio">ME</span>' : ''}</div>
       <div class="rt-lin-2 cortar">${esc(rtLugares(c))}${c.rota_id ? ` · <b>${esc(c.rota_nome)}</b>` : ''}</div>
       ${c.melhor_envio ? '<div class="rt-lin-2">Melhor Envio</div>' : ''}
+      ${c.fora_alcance && !c.melhor_envio ? '<div class="rt-lin-2 rt-semponto">Fora do alcance da Lalamove</div>' : ''}
     </div>`;
 }
 
@@ -105,14 +108,15 @@ function rtHtmlPainel(r) {
       <button type="button" class="chip" data-rt-nova title="Nova rota">+</button></div>
     ${ro ? rtHtmlRota(ro) : '<div class="vazio small">Crie uma rota no "+" e arraste os pedidos para ela.</div>'}`;
 }
-function rtHtmlParada(p, n, rotaId) {
-  const semPonto = p.lat == null;
+function rtHtmlParada(p, n, rotaId, fora) {
+  const semPonto = p.lat == null || fora;
   const tira = (p.lugar === 'cliente' && p.pedido_id) || p.manual || p.acao === 'retirar';
   return `<div class="rt-par ${semPonto ? 'sem-ponto' : p.avisos.length ? 'com-aviso' : 'acao-' + esc(p.acao)}" draggable="true" data-rt-parada="${esc(p.id)}" data-rota="${esc(rotaId)}" title="Arraste para mudar a ordem; clique para ver o detalhe">
       <span class="rt-num">${n}</span>
       <div class="rt-par-txt"><div class="cortar">${esc(rtLugarParada(p))}</div>
         <div class="small muted cortar">${esc(rtFazerParada(p))}</div>
-        ${semPonto ? `<div class="small rt-semponto">Não aparece no mapa · <button type="button" class="btn link peq" data-rt-corrigir="${esc(p.id)}">corrigir</button></div>` : ''}
+        ${fora ? '<div class="small rt-semponto">Fora do alcance da Lalamove</div>'
+          : semPonto ? `<div class="small rt-semponto">Não aparece no mapa · <button type="button" class="btn link peq" data-rt-corrigir="${esc(p.id)}">corrigir</button></div>` : ''}
         ${p.avisos.length ? `<div class="small rt-aviso cortar" title="${esc(p.avisos.join('\n'))}">⚠ ${esc(p.avisos[0])}${p.avisos.length > 1 ? ` (+${p.avisos.length - 1})` : ''}</div>` : ''}</div>
       ${tira ? `<button type="button" class="rt-x" data-rt-x="${esc(p.id)}" aria-label="Tirar da rota" title="Tirar da rota">×</button>` : ''}
     </div>`;
@@ -124,9 +128,9 @@ function rtHtmlRota(ro, coluna) {
       <button type="button" class="btn link peq" data-rt-apagar="${esc(ro.id)}">Apagar</button></div>
     ${ro.avisos.length ? `<div class="alerta small rt-avisos">${ro.avisos.map(a => `<div>${esc(a)}</div>`).join('')}</div>` : ''}
     <div class="rt-paradas" data-rt-solta="${esc(ro.id)}">
-      ${vis.length ? vis.map((p, i) => rtHtmlParada(p, i + 1, ro.id)).join('') : '<div class="vazio small">Arraste os pedidos para cá ou use "Adicionar destino".</div>'}
+      ${vis.length ? vis.map((p, i) => rtHtmlParada(p, i + 1, ro.id, (ro.fora || []).includes(p.id))).join('') : '<div class="vazio small">Arraste os pedidos para cá ou use "Adicionar destino".</div>'}
     </div>
-    <div class="rt-add" data-rt-add="${esc(ro.id)}">
+    ${vis.length >= rtLimite() ? `<div class="small muted rt-add">A Lalamove aceita até ${rtLimite()} paradas por rota: 1 saída e ${rtLimite() - 1} entregas.</div>` : `<div class="rt-add" data-rt-add="${esc(ro.id)}">
       <button type="button" class="btn link" data-rt-add-abrir>+ Adicionar destino</button>
       <div class="rt-add-caixa" hidden>
         <input type="search" data-rt-add-busca placeholder="Nº do pedido ou cliente" autocomplete="off">
@@ -137,14 +141,63 @@ function rtHtmlRota(ro, coluna) {
           <button type="button" class="btn link peq" data-rt-add-lugar="endereco">Endereço (Google)</button>
           <button type="button" class="btn link peq" data-rt-add-lugar="cliente">Endereço de cliente</button></div>
       </div>
-    </div>
+    </div>`}
     ${ocu.length ? blocoExp('rt-ocu-' + ro.id, `Paradas tiradas (${ocu.length})`, ocu.map(p => `<div class="small rt-ocu">${esc(p.titulo)} <button type="button" class="btn link peq" data-rt-mostrar="${esc(p.id)}">Voltar para a rota</button></div>`).join(''), false, 'leve') : ''}
     ${ro.notas.length ? blocoExp('rt-notas-' + ro.id, 'O que mudou', ro.notas.map(n => `<div class="small">${esc(dataHora(n.em))} · ${esc(n.texto)}</div>`).join(''), false, 'leve') : ''}
-    ${coluna ? '' : '<div class="small muted rt-pe">Veículo, preço e chamar: Parte A3.</div>'}`;
+    ${coluna ? '' : `<div class="rt-precos" data-rt-precos="${esc(ro.id)}">${rtHtmlPrecos(ro)}</div>`}`;
 }
 function rtHtmlColunas(r) {
   return `<div class="rt-colunas">${r.rotas.map(ro => `<div class="rt-col painel">${rtHtmlRota(ro, true)}</div>`).join('')}
     <div class="rt-col rt-col-nova"><button type="button" class="btn" data-rt-nova>+ Nova rota</button></div></div>`;
+}
+
+/* ---------- preço pela Lalamove (A3a, D272) ---------- */
+const rtLimite = () => rtDados?.limite_paradas || 16;
+const RT_VEIC = { MOTORCYCLE: 'Moto', CAR: 'Carro', LALAGO: 'LalaGo', UV_FIORINO: 'Utilitário (Fiorino)', VAN: 'Van', TRUCK330: 'Caminhão' };
+function rtNomeVeic(k, lista) {
+  return RT_VEIC[k] || (lista || []).find(v => v.key === k)?.descricao || String(k || '').toLowerCase().replace(/_/g, ' ');
+}
+function rtHtmlPrecos(ro) {
+  const L = ro.lalamove || {};
+  if (L.motivo) return `<div class="small muted">Preço da Lalamove: ${esc(L.motivo)}</div>`;
+  const itens = L.itens || [];
+  const val = i => i.situacao === 'ok' ? `<b>${esc(brl(i.preco))}</b>${i.distancia_m ? ` <span class="muted">· ${esc((i.distancia_m / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }))} km</span>` : ''}`
+    : i.situacao === 'erro' ? `<span class="rt-semponto">${esc(i.erro || 'sem preço')}</span>` : '<span class="muted">cotando…</span>';
+  const usados = new Set(itens.map(i => i.veiculo));
+  const mais = (L.veiculos || []).filter(v => !usados.has(v.key));
+  return `<div class="small muted">Preço na Lalamove (vale 5 minutos)</div>
+    ${itens.map(i => `<div class="rt-preco"><span>${esc(rtNomeVeic(i.veiculo, L.veiculos))}</span><span>${val(i)}</span></div>`).join('')}
+    ${mais.length ? `<details class="rt-mais"><summary class="small">Mais veículos</summary>
+      ${mais.map(v => `<button type="button" class="btn link peq" data-rt-veic="${esc(v.key)}" title="${esc([v.descricao, v.carga && 'até ' + v.carga + ' ' + (v.unidade || '')].filter(Boolean).join(' · '))}">${esc(rtNomeVeic(v.key, L.veiculos))}</button>`).join(' ')}</details>` : ''}`;
+}
+// cota 1,5 s depois da última mudança; o banco devolve o preço guardado se a rota não mudou
+let rtCotaTimer = null, rtCotaVez = 0;
+function rtCotarDepois(rotaId, veiculos, espera = 1500, tentativa = 0) {
+  clearTimeout(rtCotaTimer);
+  const ro = rtDados?.rotas.find(x => x.id === rotaId); if (!ro) return;
+  const L = ro.lalamove || {};
+  const falta = (L.itens || []).some(i => ['sem', 'vencida', 'pedida'].includes(i.situacao));
+  if (L.motivo || (!veiculos && !falta)) return;
+  const vez = ++rtCotaVez;
+  rtCotaTimer = setTimeout(async () => {
+    let r = null;
+    try { r = await api('lalamove_cotar', veiculos ? { rota_id: rotaId, veiculos } : { rota_id: rotaId }, true, true); } catch { r = null; }
+    if (vez !== rtCotaVez || !rtDados) return;   // a rota mudou enquanto cotava: vale a cotação nova
+    const atual = rtDados.rotas.find(x => x.id === rotaId); if (!atual || !r?.precos) return;
+    atual.lalamove = r.precos;
+    const box = rtEl && $(`[data-rt-precos="${rotaId}"]`, rtEl);
+    if (box) { box.innerHTML = rtHtmlPrecos(atual); rtLigarPrecos(box, rotaId); }
+    const ainda = (r.precos.itens || []).some(i => ['sem', 'pedida'].includes(i.situacao)) || r.em_instantes;
+    if (ainda && tentativa < 5) rtCotarDepois(rotaId, null, 4000, tentativa + 1);
+  }, espera);
+}
+function rtLigarPrecos(box, rotaId) {
+  box.querySelectorAll('[data-rt-veic]').forEach(b => b.onclick = () => {
+    const ro = rtDados.rotas.find(x => x.id === rotaId);
+    ro.lalamove.itens = [...(ro.lalamove.itens || []), { veiculo: b.dataset.rtVeic, situacao: 'pedida' }];
+    box.innerHTML = rtHtmlPrecos(ro); rtLigarPrecos(box, rotaId);
+    rtCotarDepois(rotaId, [b.dataset.rtVeic], 0);
+  });
 }
 
 /* ---------- eventos ---------- */
@@ -169,6 +222,7 @@ function rtLigar(el, r) {
   $$('[data-rt-corrigir]', el).forEach(b => b.onclick = e => { e.stopPropagation(); rtCorrigir(rtParada(b.dataset.rtCorrigir)); });
   $$('[data-rt-parada]', el).forEach(d => d.onclick = e => { if (!e.target.closest('a,button')) rtModalParada(d.dataset.rtParada); });
   $$('[data-rt-add]', el).forEach(box => rtLigarAdicionar(box, r));
+  $$('[data-rt-precos]', el).forEach(box => rtLigarPrecos(box, box.dataset.rtPrecos));
   rtLigarArrastar(el);
 }
 
@@ -240,7 +294,11 @@ function rtLigarArrastar(el) {
         if (p && p.lugar === 'cliente' && p.pedido_id) return rtAcao('rota_pedido', { pedido_id: p.pedido_id, rota_id: null });
         return toast('Para tirar esta parada, use o × dela.', true);
       }
-      if (a.t === 'card') return rtAcao('rota_pedido', { pedido_id: a.id, rota_id: alvo, posicao: pos });
+      if (a.t === 'card') {
+        const ro = rtDados.rotas.find(x => x.id === alvo);
+        if (ro && ro.paradas.filter(x => !x.oculta).length >= rtLimite()) return toast(`A Lalamove aceita até ${rtLimite()} paradas por rota: 1 saída e ${rtLimite() - 1} entregas.`, true);
+        return rtAcao('rota_pedido', { pedido_id: a.id, rota_id: alvo, posicao: pos });
+      }
       if (a.rota === alvo) return rtAcao('rota_parada', { id: a.id, posicao: pos });
       const p = rtParada(a.id);
       if (p && p.lugar === 'cliente' && p.pedido_id) return rtAcao('rota_pedido', { pedido_id: p.pedido_id, rota_id: alvo, posicao: pos });

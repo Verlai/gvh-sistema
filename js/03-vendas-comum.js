@@ -894,6 +894,7 @@ async function modalCliente(id, aoSalvar, nomeInicial = '') {
     d.telefone_whatsapp = f.telefone_whatsapp.checked; d.revenda = f.revenda.checked;
     s.disabled = true; d.enderecos = await ends.coletar().finally(() => { s.disabled = false; });
     const r = await api('salvar_cliente', d); m.fechar(); toast('Cliente salvo.');
+    if (r.id || id) { delete (S.cache.alcance || {})[r.id || id]; api('lalamove_alcance', { cliente_id: r.id || id }, true, true).catch(() => {}); }   // A3a (D280)
     // quem chamou (pedido, orçamento) recebe o endereço de entrega principal nos campos de antes
     const ent = d.enderecos.find(e => e.entrega) || d.enderecos[0] || {};
     CAMPOS_END.forEach(k => { d[k] = ent[k] || ''; });
@@ -1096,6 +1097,9 @@ function ligarEntrega(el, clienteIni) {
     try { l = (await api('obter_cliente', { id: cli.id }, true, true)).cliente?.enderecos || []; } catch {}
     if (v !== vez) return;
     ends = l; render();
+    // A3a (D280): avisa logo se o endereço de entrega está fora do alcance da Lalamove
+    const al = await conferirAlcance(cli.id, l);
+    if (al && v === vez) { al.forEach(a => { const e = ends.find(x => x.id === a.id); if (e) e.lalamove_alcance = a.lalamove_alcance; }); render(); }
   };
   const quem = e => [e.contato, e.telefone && fmtTel(e.telefone)].filter(Boolean).join(' · ');
   const renderLista = () => {
@@ -1109,11 +1113,12 @@ function ligarEntrega(el, clienteIni) {
       ${endId && !atual ? `<div class="alerta" style="margin-bottom:6px">O endereço escolhido antes saiu da lista de entrega do cliente: ${esc(hEnd.value)}. Escolha outro ou deixe como está.</div>` : ''}
       ${l.map(e => `<button type="button" class="end-linha end-opc${e.id === endId ? ' ativo' : ''}" data-eid="${esc(e.id)}">
           <b>${esc(e.nome)}</b><span class="small muted cortar">${esc(enderecoCliente(e))}${quem(e) ? ' · Recebe: ' + esc(quem(e)) : ''}</span>
-          ${e.lat == null ? '<span class="small muted">sem ponto no mapa</span>' : ''}</button>`).join('')
+          ${e.lat == null ? '<span class="small muted">sem ponto no mapa</span>' : ''}${seloAlcance(e)}</button>`).join('')
         || '<div class="small muted" style="margin-bottom:6px">Este cliente não tem endereço de entrega. Cadastre um.</div>'}
       <button type="button" class="btn peq" data-ent-novo>Novo endereço</button>`;
     corpo.querySelectorAll('[data-eid]').forEach(b => b.onclick = () => { endId = b.dataset.eid; render(); });
-    corpo.querySelector('[data-ent-novo]').onclick = () => modalNovoEndereco(cli, e => { ends.push(e); endId = e.id; render(); });
+    corpo.querySelector('[data-ent-novo]').onclick = () => modalNovoEndereco(cli, e => { ends.push(e); endId = e.id; render(); conferirAlcance(cli.id, ends).then(al => {
+      if (al) { al.forEach(a => { const x = ends.find(y => y.id === a.id); if (x) x.lalamove_alcance = a.lalamove_alcance; }); render(); } }); });
   };
   const render = () => {
     const f = hForma.value;

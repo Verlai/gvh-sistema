@@ -504,6 +504,10 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .rt-add-atalhos{display:flex;flex-wrap:wrap;gap:2px}
 .rt-ocu{display:flex;align-items:center;gap:6px}
 .rt-pe{margin-top:8px}
+.rt-precos{margin-top:10px;padding-top:8px;border-top:1px solid var(--linha-2);display:grid;gap:4px}
+.rt-preco{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.rt-mais summary{cursor:pointer;color:var(--verde)}
+.rt-mais .btn{margin:4px 6px 0 0}
 .rt-jan{position:absolute;width:270px;max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid var(--linha);border-radius:var(--raio);padding:8px 10px;box-shadow:0 4px 18px rgba(29,38,45,.16);z-index:5}
 .rt-jan.min{width:auto;gap:0}
 .rt-jan-barra{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:move;font-size:13px;font-weight:500;user-select:none;touch-action:none}
