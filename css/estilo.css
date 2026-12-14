@@ -517,6 +517,7 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .rt-lin.prazo-atrasado{border-left-color:var(--vermelho)}
 .rt-lin.prazo-hoje{border-left-color:#e3b23c}
 .rt-lin.na-rota{opacity:.6}
+.rt-lin.em-uso{opacity:.45;cursor:pointer}
 .rt-lin-1{display:flex;gap:6px;align-items:baseline;min-width:0}
 .rt-lin-2{font-size:11px;color:var(--texto-2)}
 .rt-ico{flex:none;font-size:10px;font-weight:600;border-radius:3px;padding:0 4px;background:var(--vermelho-bg);color:var(--vermelho)}

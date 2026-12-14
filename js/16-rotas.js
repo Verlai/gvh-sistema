@@ -26,10 +26,9 @@ async function rtAcao(acao, dados, btn) {
 /* ---------- leitura dos dados ---------- */
 // etapa do pedido para as abas da janelinha: a menos adiantada entre os itens que importam para a rota.
 // Os rótulos vêm prontos do banco (fn_rota_item_local): "… em produção", "Despachado…", "<fornecedor> (buscar)", "Balcão".
-const rtEtapa = c => c.melhor_envio ? (c.postar_em ? 'melhor_envio' : null)
-  : c.lugares.some(l => /em produção$/.test(l.rotulo)) ? 'em_producao'
+const rtEtapa = c => c.lugares.some(l => /em produção$/.test(l.rotulo)) ? 'em_producao'
   : c.lugares.some(l => /^Despachado|\(buscar\)$/.test(l.rotulo)) ? 'despachado' : 'expedicao';
-const RT_ABAS = [['em_producao', 'Produção'], ['despachado', 'Despachado'], ['expedicao', 'Expedição'], ['melhor_envio', 'Melhor Envio']];
+const RT_ABAS = [['em_producao', 'Produção'], ['despachado', 'Despachado'], ['expedicao', 'Expedição']];
 const rtRotulo = l => String(l.rotulo).replace(/ \(buscar\)$/, ' · buscar');
 const rtLugares = c => c.lugares.map(l => rtRotulo(l) + (c.lugares.length > 1 || l.n > 1 ? ` (${l.n})` : '')).join(' · ');
 const rtCurto = t => String(t || '').split(' · ').slice(0, 2).join(' · ');
@@ -89,13 +88,13 @@ function rtHtmlJanela(r) {
     </div>`;
 }
 function rtHtmlLinha(c) {
-  const dica = [c.cliente, rtLugares(c), c.melhor_envio ? 'Melhor Envio' + (c.postar_em ? ' · postar em ' + c.endereco : ' · falta onde postar') : c.endereco,
+  const dica = [c.cliente, rtLugares(c), c.melhor_envio ? 'Vai pelo Melhor Envio (aba Melhor Envio)' : c.endereco,
     c.falta_pagamento ? (c.falta_valor ? 'Falta ' + brl(c.falta_valor) : 'Falta pagamento') : '', c.entrega ? 'Entrega ' + data(c.entrega) : ''].filter(Boolean).join('\n');
-  return `<div class="rt-lin prazo-${esc(c.prazo)} ${c.rota_id ? 'na-rota' : ''}" draggable="true" data-rt-card="${esc(c.id)}" title="${esc(dica)}">
+  return `<div class="rt-lin prazo-${esc(c.prazo)} ${c.rota_id ? 'na-rota' : ''} ${c.melhor_envio ? 'em-uso' : ''}" draggable="${c.melhor_envio ? 'false' : 'true'}" data-rt-card="${esc(c.id)}" title="${esc(dica)}">
       <div class="rt-lin-1"><b>#${esc(c.numero)}</b><span class="cortar">${esc(c.cliente || '')}</span>
         ${c.falta_pagamento ? '<span class="rt-ico" title="Falta pagamento">$</span>' : ''}${c.melhor_envio ? '<span class="rt-ico me" title="Melhor Envio">ME</span>' : ''}</div>
       <div class="rt-lin-2 cortar">${esc(rtLugares(c))}${c.rota_id ? ` · <b>${esc(c.rota_nome)}</b>` : ''}</div>
-      ${c.melhor_envio && c.postar_em ? `<div class="rt-lin-2 cortar">Postar em: ${esc(c.endereco || '')}</div>` : ''}
+      ${c.melhor_envio ? '<div class="rt-lin-2">Melhor Envio</div>' : ''}
     </div>`;
 }
 
@@ -187,7 +186,7 @@ function rtLigarAdicionar(box, r) {
   inp.oninput = () => {
     const q = inp.value.trim().toLowerCase();
     if (!q) { res.innerHTML = ''; return; }
-    const achados = r.cards.filter(c => c.rota_id !== rotaId && (String(c.numero).toLowerCase().startsWith(q) || String(c.cliente || '').toLowerCase().includes(q))).slice(0, 8);
+    const achados = r.cards.filter(c => c.rota_id !== rotaId && !c.melhor_envio && (String(c.numero).toLowerCase().startsWith(q) || String(c.cliente || '').toLowerCase().includes(q))).slice(0, 8);
     res.innerHTML = achados.length ? achados.map(c => `<button type="button" class="rt-add-item" data-rt-add-ped="${esc(c.id)}"><b>#${esc(c.numero)}</b> <span class="cortar">${esc(c.cliente || '')}</span>
         <span class="small muted cortar">${esc(rtLugares(c))}${c.rota_id ? ' · está na ' + esc(c.rota_nome) : ''}</span></button>`).join('')
       : '<div class="small muted">Nenhum pedido pronto ou para hoje com esse número ou cliente.</div>';
@@ -271,16 +270,18 @@ function rtModalPedido(c) {
   const st = RT(), aberta = rtDados.rotas.find(x => x.id === st.rota);
   const m = abrirModal({ titulo: `Pedido #${c.numero} · ${c.cliente || ''}`, corpo: `
       <div class="small"><span class="muted">Onde está:</span> ${esc(rtLugares(c))}${c.outros ? ` · +${c.outros} em outras etapas` : ''}</div>
-      <div class="small"><span class="muted">${c.melhor_envio ? 'Melhor Envio · postar em' : 'Entrega em'}:</span> ${esc(c.endereco || (c.melhor_envio ? 'falta informar' : 'sem endereço'))}${c.endereco && !c.tem_ponto ? ' <span class="mk mk-verm">sem ponto no mapa</span>' : ''}</div>
+      ${c.melhor_envio ? '<div class="small"><span class="mk mk-dig">Vai pelo Melhor Envio</span> <span class="muted">etiqueta e envio na aba Melhor Envio</span></div>'
+        : `<div class="small"><span class="muted">Entrega em:</span> ${esc(c.endereco || 'sem endereço')}${c.endereco && !c.tem_ponto ? ' <span class="mk mk-verm">sem ponto no mapa</span>' : ''}</div>`}
       <div class="small"><span class="muted">Data de entrega:</span> ${c.entrega ? esc(data(c.entrega)) : '—'}</div>
       ${c.falta_pagamento ? `<div class="small"><span class="mk mk-verm">${c.falta_valor ? 'Falta ' + esc(brl(c.falta_valor)) : 'Falta pagamento'}</span> <span class="muted">só aviso: quem cobra é a Fátima, depois da entrega</span></div>` : ''}
       ${c.rota_id ? `<div class="small">Está na <b>${esc(c.rota_nome)}</b>.</div>` : ''}
       <div class="small"><a href="#/pedido/${esc(c.id)}">Abrir o pedido</a></div>`,
-    rodape: `<button class="btn" data-me>${c.melhor_envio ? 'Melhor Envio…' : 'Sai pelo Melhor Envio'}</button>
+    rodape: `<button class="btn" data-me>${c.melhor_envio ? 'Não enviar pelo Melhor Envio' : 'Enviar pelo Melhor Envio'}</button>
       ${c.rota_id ? '<button class="btn perigo" data-tira>Tirar da rota</button>' : ''}
-      ${aberta && c.rota_id !== aberta.id ? `<button class="btn prim" data-poe>Pôr na ${esc(aberta.nome)}</button>` : ''}` });
+      ${aberta && c.rota_id !== aberta.id && !c.melhor_envio ? `<button class="btn prim" data-poe>Pôr na ${esc(aberta.nome)}</button>` : ''}` });
   const q = s => m.el.querySelector(s);
-  q('[data-me]').onclick = () => { m.fechar(); rtModalMelhorEnvio(c); };
+  q('[data-me]').onclick = e => rtAcao('pedido_melhor_envio', { pedido_id: c.id, marcar: !c.melhor_envio }, e.currentTarget).then(() => {
+    m.fechar(); if (!c.melhor_envio) toast(`Pedido #${c.numero} foi para a aba Melhor Envio.`); });
   if (q('[data-tira]')) q('[data-tira]').onclick = e => rtAcao('rota_pedido', { pedido_id: c.id, rota_id: null }, e.currentTarget).then(() => m.fechar());
   if (q('[data-poe]')) q('[data-poe]').onclick = e => rtAcao('rota_pedido', { pedido_id: c.id, rota_id: aberta.id }, e.currentTarget).then(() => m.fechar());
 }
@@ -370,27 +371,9 @@ function rtModalNovaParada(rotaId, lugarIni = 'balcao') {
   };
 }
 
-// Melhor Envio: marca o pedido e grava onde postar (D258). Com o endereço, o pedido pode ir para a rota.
-function rtModalMelhorEnvio(c, aoSalvar = r => rtDesenhar(r)) {
-  const m = abrirModal({ titulo: `Melhor Envio · pedido #${c.numero}`, largo: true, corpo: `
-      <p class="small muted" style="margin:0">O pedido sai pelo Melhor Envio. Informe a agência ou o ponto onde postar: com o endereço, ele pode entrar na rota como "Postar no Melhor Envio".</p>
-      <div data-end></div>`,
-    rodape: `${c.melhor_envio ? '<button class="btn perigo" data-n>Não sai pelo Melhor Envio</button>' : ''}<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Salvar</button>` });
-  const ed = editorEnderecos(m.el.querySelector('[data-end]'), c.postar_em ? [{ ...c.postar_em }] : [], true, { unico: true, titulo: 'Postar em' });
-  m.el.querySelector('[data-v]').onclick = m.fechar;
-  const n = m.el.querySelector('[data-n]');
-  const salvar = (d, bt) => ocupado(bt, () => api('pedido_melhor_envio', d)).then(r => { m.fechar(); aoSalvar(r); return r; });
-  if (n) n.onclick = e => salvar({ pedido_id: c.id, marcar: false }, e.currentTarget);
-  m.el.querySelector('[data-s]').onclick = async e => {
-    const [x] = await ed.coletar();
-    await salvar({ pedido_id: c.id, marcar: true, postar_em: x || null }, e.currentTarget);
-    if (!x) toast('Marcado para o Melhor Envio. Falta informar onde postar para pôr na rota.');
-  };
-}
-
-/* ---------- aba "Melhor Envio" (D268) ----------
-   Pedidos de entrega que saem pelo Melhor Envio. Com o endereço de postagem, o pedido aparece na janelinha
-   da rota (aba "Melhor Envio") para levar à agência. Cotar e comprar a etiqueta é a Parte B. */
+/* ---------- aba "Melhor Envio" (D268, D269) ----------
+   Pedidos de entrega que saem pelo Melhor Envio ("Enviar pelo Melhor Envio" na janelinha da rota, ou o número aqui).
+   Cotação, etiqueta e onde postar são da Parte B; lá se decide como a postagem entra na rota. */
 rota('melhor-envio', async (_p, el) => {
   if (!pode('monta_rota')) throw new Error('Seu perfil não monta rotas.');
   definirTopoEm(el, 'Expedição e entrega', `<button class="btn" onclick="recarregar()">Atualizar</button>`);
@@ -398,25 +381,21 @@ rota('melhor-envio', async (_p, el) => {
   const linha = c => `<tr>
       <td><a href="#/pedido/${esc(c.id)}"><b>#${esc(c.numero)}</b></a><div class="small muted">${esc(c.cliente || '')}</div></td>
       <td class="small">${esc(c.etapas || '')}<div class="muted">${c.entrega ? 'Entrega ' + esc(data(c.entrega)) : ''}</div></td>
-      <td class="small">${c.postar_texto ? esc(c.postar_texto) + (c.tem_ponto ? '' : ' <span class="mk mk-verm">sem ponto no mapa</span>') : '<span class="mk mk-amb">Falta onde postar</span>'}
-        ${c.rota_nome ? `<div class="muted">Na ${esc(c.rota_nome)}</div>` : ''}</td>
       <td class="small muted">Parte B</td>
-      <td class="dir"><button type="button" class="btn peq" data-me-end="${esc(c.id)}">${c.postar_texto ? 'Trocar endereço' : 'Informar onde postar'}</button></td>
+      <td class="dir"><button type="button" class="btn link peq" data-me-tirar="${esc(c.id)}">Não enviar pelo Melhor Envio</button></td>
     </tr>`;
   el.innerHTML = `${abasExpedicao('melhor-envio')}
     <div class="painel" style="margin-bottom:12px"><div style="display:flex;align-items:end;gap:8px;flex-wrap:wrap">
       <label class="campo" style="max-width:220px;margin:0">Marcar pedido para o Melhor Envio<input type="text" data-me-num placeholder="Nº do pedido"></label>
       <button type="button" class="btn prim" data-me-marcar>Marcar</button>
-      <span class="small muted">Só pedido de entrega. Depois informe a agência ou o ponto onde postar.</span></div></div>
-    <div class="painel">${r.melhor_envio.length ? `<div class="tabela-wrap"><table><thead><tr><th>Pedido</th><th>Onde está</th><th>Postar em</th><th>Etiqueta</th><th></th></tr></thead>
+      <span class="small muted">Só pedido de entrega. Cotação e etiqueta chegam na Parte B.</span></div></div>
+    <div class="painel">${r.melhor_envio.length ? `<div class="tabela-wrap"><table><thead><tr><th>Pedido</th><th>Onde está</th><th>Etiqueta</th><th></th></tr></thead>
       <tbody>${r.melhor_envio.map(linha).join('')}</tbody></table></div>` : '<div class="vazio">Nenhum pedido marcado para o Melhor Envio.</div>'}</div>`;
-  const abrir = c => rtModalMelhorEnvio({ id: c.id, numero: c.numero, melhor_envio: true, postar_em: c.postar_em }, () => recarregar());
-  $$('[data-me-end]', el).forEach(b => b.onclick = () => abrir(r.melhor_envio.find(x => x.id === b.dataset.meEnd)));
+  $$('[data-me-tirar]', el).forEach(b => b.onclick = async () => { await ocupado(b, () => api('pedido_melhor_envio', { pedido_id: b.dataset.meTirar, marcar: false })); recarregar(); });
   const marcar = async btn => {
     const num = $('[data-me-num]', el).value.trim().replace(/^#/, ''); if (!num) return toast('Informe o número do pedido.', true);
-    const x = await ocupado(btn, () => api('pedido_melhor_envio', { numero: num, marcar: true }));
-    const c = (x.melhor_envio || []).find(p => String(p.numero) === num);
-    if (c) abrir(c); else recarregar();
+    await ocupado(btn, () => api('pedido_melhor_envio', { numero: num, marcar: true }));
+    toast(`Pedido #${num} marcado para o Melhor Envio.`); recarregar();
   };
   $('[data-me-marcar]', el).onclick = e => marcar(e.currentTarget);
   $('[data-me-num]', el).onkeydown = e => { if (e.key === 'Enter') marcar($('[data-me-marcar]', el)); };
