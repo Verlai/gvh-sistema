@@ -280,7 +280,14 @@ $('#form-login').addEventListener('submit', async e => {
   finally { btn.disabled = false; }
 });
 $('#btn-sair').onclick = async () => { try { await api('logout', {}, true); } catch {} sairLocal(); };
-$('#btn-menu').onclick = () => $('#lateral').classList.toggle('aberta');
+// ☰: no celular abre o menu por cima; no computador recolhe o menu para dar espaço (D263); lembra enquanto a aba estiver aberta
+const MENU_ESTREITO = matchMedia('(max-width:960px)');
+if (sessionStorage.getItem('gvh-menu-recolhido') === '1') document.body.classList.add('menu-recolhido');
+$('#btn-menu').onclick = () => {
+  if (MENU_ESTREITO.matches) return $('#lateral').classList.toggle('aberta');
+  const r = document.body.classList.toggle('menu-recolhido');
+  sessionStorage.setItem('gvh-menu-recolhido', r ? '1' : '0');
+};
 
 async function iniciarApp() {
   await carregarBase();

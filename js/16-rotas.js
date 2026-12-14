@@ -1,11 +1,11 @@
-/* ---------- MONTAR ROTA (Módulo 5, Parte A2a, D255–D259, D262) ----------
+/* ---------- MONTAR ROTA (Módulo 5, Parte A2a; versão 2 no jeito da Lalamove, D263–D266) ----------
    Aba "Montar rota" da Expedição (Gabriel, Diretor e Fátima: perfis.monta_rota).
-   À esquerda, um card por pedido de entrega; à direita, o mapa com a coluna da rota por cima.
-   "Ver rotas lado a lado" esconde o mapa e mostra as rotas como colunas, para passar pedidos de uma para outra.
-   Tudo o que é regra fica no banco: quais pedidos viram card, de onde pegar, as paradas automáticas,
-   os avisos e o texto do motoboy (fn_rota_cards, fn_rota_sync, fn_rota_json). Aqui só mostra e coleta.
-   O mapa liga as paradas em linha reta (o caminho de GPS é a Parte A2b; preço e "Chamar" são da A3). */
-const RT = () => (S.cache.rt ||= { modo: 'mapa', rota: null, prod: true, busca: '' });
+   O mapa do Google ocupa a tela, só com os pinos numerados (sem linha nem caminho pelas ruas, D265).
+   À esquerda, o painel da rota: paradas 1, 2, 3 e "Adicionar destino" (pedido, balcão, fornecedor ou endereço).
+   A janelinha de pedidos (Produção, Despachado, Expedição) flutua: arrasta-se pela barra e minimiza.
+   "Ver rotas lado a lado" esconde o mapa e mostra as rotas em colunas.
+   Tudo o que é regra fica no banco (fn_rota_cards, fn_rota_sync, fn_rota_json); aqui só mostra e coleta. */
+const RT = () => (S.cache.rt ||= { modo: 'mapa', rota: null, aba: 'expedicao', busca: '', jan: null });
 let rtEl = null, rtDados = null, rtArrasto = null;
 
 rota('rotas', async (_p, el) => {
@@ -14,105 +14,131 @@ rota('rotas', async (_p, el) => {
   definirTopoEm(el, 'Expedição e entrega', `<button class="btn" onclick="rtTrocarModo()">${RT().modo === 'lado' ? 'Ver mapa' : 'Ver rotas lado a lado'}</button><button class="btn" onclick="recarregar()">Atualizar</button>`);
   rtDesenhar(await api('rotas_montar'));
 });
-
 function rtTrocarModo() { RT().modo = RT().modo === 'lado' ? 'mapa' : 'lado'; recarregar(); }
 
-// toda ação devolve a tela inteira de novo (api_rotas_montar); desenha sem buscar outra vez
+// toda ação devolve a tela inteira (api_rotas_montar); desenha sem buscar de novo
 async function rtAcao(acao, dados, btn) {
   const r = await ocupado(btn, () => api(acao, dados));
   rtDesenhar(r);
   return r;
 }
 
+/* ---------- leitura dos dados ---------- */
+// etapa do pedido para as abas da janelinha: a menos adiantada entre os itens que importam para a rota.
+// Os rótulos vêm prontos do banco (fn_rota_item_local): "… em produção", "Despachado…", "<fornecedor> (buscar)", "Balcão".
+const rtEtapa = c => c.lugares.some(l => /em produção$/.test(l.rotulo)) ? 'em_producao'
+  : c.lugares.some(l => /^Despachado|\(buscar\)$/.test(l.rotulo)) ? 'despachado' : 'expedicao';
+const RT_ABAS = [['em_producao', 'Produção'], ['despachado', 'Despachado'], ['expedicao', 'Expedição']];
+const rtRotulo = l => String(l.rotulo).replace(/ \(buscar\)$/, ' · buscar');
+const rtLugares = c => c.lugares.map(l => rtRotulo(l) + (c.lugares.length > 1 || l.n > 1 ? ` (${l.n})` : '')).join(' · ');
+const rtCurto = t => String(t || '').split(' · ').slice(0, 2).join(' · ');
+const rtPrimeiro = t => String(t || '').split(' · ')[0];
+function rtLugarParada(p) {
+  if (p.lugar === 'balcao') return 'Balcão GVH';
+  if (p.lugar === 'fornecedor') return p.titulo.replace(/^(Buscar na|Levar para a) /, '');
+  if (p.lugar === 'postagem') return 'Melhor Envio · ' + rtPrimeiro(p.endereco);
+  return rtCurto(p.endereco) || 'sem endereço';
+}
+function rtFazerParada(p) {
+  const nums = (p.pedidos || []).map(x => '#' + x.numero).join(', ');
+  if (p.acao === 'retirar' && p.lugar === 'fornecedor') return `Buscar · ${(p.pedidos || []).length} entrega · ${(p.retiradas || []).length} retirada`;
+  if (p.acao === 'retirar' && p.lugar === 'balcao' && !p.manual) return 'Retirar · ' + (nums || 'nenhum pedido desta rota');
+  if (p.lugar === 'cliente' && p.pedido_id) return `#${p.pedidos?.[0]?.numero || ''} · ${p.pedidos?.[0]?.cliente || ''}`;
+  if (p.lugar === 'postagem') return 'Postar · ' + nums;
+  return (p.acao === 'retirar' ? 'Retirar' : 'Deixar') + (p.observacao ? ' · ' + p.observacao : '');
+}
+function rtParada(id) {
+  for (const ro of (rtDados?.rotas || [])) { const p = ro.paradas.find(x => x.id === id); if (p) return Object.assign({ _rota: ro }, p); }
+  return null;
+}
+
+/* ---------- desenho ---------- */
 function rtDesenhar(r) {
-  const el = rtEl; if (!el || !el.isConnected && !VISTAS.get('rotas')) return;
+  const el = rtEl; if (!el) return;
   rtDados = r;
   const st = RT();
   if (!r.rotas.some(x => x.id === st.rota)) st.rota = r.rotas[0]?.id || null;
   el.innerHTML = `${abasExpedicao('rotas')}
-    <div class="rt rt-${st.modo}">
-      <aside class="rt-esq painel">${rtHtmlCards(r)}</aside>
-      <section class="rt-dir">${st.modo === 'lado' ? rtHtmlColunas(r) : rtHtmlMapa(r)}</section>
+    <div class="rt2 rt2-${st.modo}" data-rt-area>
+      ${st.modo === 'lado' ? rtHtmlColunas(r) : `<div class="rt-mapa-slot"></div><div class="rt-painel">${rtHtmlPainel(r)}</div>`}
+      ${rtHtmlJanela(r)}
     </div>`;
   rtLigar(el, r);
   if (st.modo === 'mapa') rtMapa($('.rt-mapa-slot', el), r.rotas.find(x => x.id === st.rota));
 }
 
-/* ---------- cards ---------- */
-function rtHtmlCards(r) {
-  const st = RT(), b = st.busca.trim().toLowerCase();
-  const todos = r.cards;
-  const lista = todos.filter(c => (st.prod || !c.so_producao || c.rota_id)
-    && (!b || String(c.numero).toLowerCase().includes(b) || String(c.cliente || '').toLowerCase().includes(b)));
-  const ocultos = todos.filter(c => c.so_producao && !c.rota_id).length;
-  return `<div class="rt-cab"><b>Pedidos</b> <span class="small muted">${lista.length}</span>
-      <button type="button" class="btn link peq" data-rt-olho title="${st.prod ? 'Esconder' : 'Mostrar'} os pedidos que ainda estão todos em produção">${st.prod ? '👁 Produção' : '🚫 Produção'}${!st.prod && ocultos ? ` (${ocultos})` : ''}</button></div>
-    <input type="search" class="rt-busca" data-rt-busca placeholder="Buscar nº ou cliente" value="${esc(st.busca)}" aria-label="Buscar pedido">
-    <div class="rt-cards" data-rt-solta="fora" title="Solte aqui para tirar da rota">
-      ${lista.length ? lista.map(rtHtmlCard).join('') : '<div class="vazio small">Nenhum pedido de entrega pronto ou para hoje.</div>'}
-    </div>
-    <div class="small muted rt-legenda"><span class="rt-cor atrasado"></span> atrasado <span class="rt-cor hoje"></span> entrega hoje <span class="rt-cor depois"></span> para depois</div>`;
-}
-function rtHtmlCard(c) {
-  const varios = c.lugares.length > 1;
-  const lug = c.lugares.map(l => `<span class="mk ${l.aviso ? 'mk-amb' : 'mk-cinza'}">${esc(String(l.rotulo).replace(/ \(buscar\)$/, ' · buscar'))}${varios || l.n > 1 ? ` (${l.n})` : ''}${l.previsao ? ` · prev. ${esc(ddmm(l.previsao))}` : ''}</span>`).join('');
-  const falta = c.falta_pagamento ? `<span class="mk mk-verm" title="Só aviso: quem cobra é a Fátima, depois da entrega">${c.falta_valor ? 'Falta ' + esc(brl(c.falta_valor)) : 'Falta pagamento'}</span>` : '';
-  const me = c.melhor_envio ? `<div class="small"><span class="mk mk-dig">Melhor Envio</span> ${c.postar_em ? 'Postar em: ' + esc(c.endereco || '') : '<b style="color:var(--vermelho)">Informe onde postar</b>'}</div>` : '';
-  return `<div class="rt-card prazo-${esc(c.prazo)} ${c.rota_id ? 'na-rota' : ''}" draggable="true" data-rt-card="${esc(c.id)}">
-      <div class="rt-card-l1"><a href="#/pedido/${esc(c.id)}"><b>#${esc(c.numero)}</b></a> <span class="cortar">${esc(c.cliente || '')}</span></div>
-      <div>${lug}${c.outros ? `<span class="mk mk-cinza" title="Itens ainda na arte ou na pré-impressão">+${c.outros} em outras etapas</span>` : ''}${falta}</div>
-      ${me || `<div class="small muted cortar">${esc(c.endereco || 'sem endereço de entrega')}${c.endereco && !c.tem_ponto ? ' · sem ponto no mapa' : ''}</div>`}
-      <div class="rt-card-acoes">
-        <span class="small muted">${c.entrega ? 'Entrega ' + esc(data(c.entrega)) : ''}</span>
-        ${c.rota_id ? `<span class="mk mk-verde">na ${esc(c.rota_nome)}</span><button type="button" class="btn link peq" data-rt-tirar="${esc(c.id)}">Tirar</button>`
-          : `<button type="button" class="btn peq" data-rt-incluir="${esc(c.id)}" title="Põe na rota aberta">+ Rota</button>`}
-        <button type="button" class="btn link peq" data-rt-me="${esc(c.id)}">${c.melhor_envio ? 'Melhor Envio…' : 'Melhor Envio'}</button>
+// janelinha de pedidos (D264)
+function rtHtmlJanela(r) {
+  const st = RT(), j = st.jan || {}, b = st.busca.trim().toLowerCase();
+  const porAba = Object.fromEntries(RT_ABAS.map(([k]) => [k, r.cards.filter(c => rtEtapa(c) === k)]));
+  const lista = porAba[st.aba].filter(c => !b || String(c.numero).toLowerCase().includes(b) || String(c.cliente || '').toLowerCase().includes(b));
+  const pos = j.x != null ? `left:${j.x}px;top:${j.y}px` : 'right:12px;top:12px';
+  if (j.min) return `<div class="rt-jan min" data-rt-jan style="${pos}"><div class="rt-jan-barra" data-rt-jan-barra>
+      <span>⠿ Pedidos (${r.cards.length})</span><button type="button" class="btn link peq" data-rt-jan-min title="Abrir">▢</button></div></div>`;
+  return `<div class="rt-jan" data-rt-jan style="${pos}">
+      <div class="rt-jan-barra" data-rt-jan-barra title="Arraste para mudar de lugar"><span>⠿ Pedidos</span>
+        <button type="button" class="btn link peq" data-rt-jan-min title="Minimizar">–</button></div>
+      <div class="rt-jan-abas">${RT_ABAS.map(([k, n]) => `<button type="button" class="chip ${st.aba === k ? 'ativo' : ''}" data-rt-aba-ped="${k}">${n} ${porAba[k].length}</button>`).join('')}</div>
+      <input type="search" class="rt-busca" data-rt-busca placeholder="Nº ou cliente" value="${esc(st.busca)}" aria-label="Buscar pedido">
+      <div class="rt-jan-lista" data-rt-solta="fora" title="Solte aqui uma entrega para tirar da rota">
+        ${lista.length ? lista.map(rtHtmlLinha).join('') : `<div class="vazio small">${st.aba === 'em_producao' ? 'Nenhum pedido em produção chega ou entrega hoje.' : 'Nenhum pedido aqui.'}</div>`}
       </div>
+      <div class="small muted rt-legenda"><span class="rt-cor atrasado"></span>atrasado <span class="rt-cor hoje"></span>hoje <span class="rt-cor depois"></span>depois</div>
+    </div>`;
+}
+function rtHtmlLinha(c) {
+  const dica = [c.cliente, rtLugares(c), c.melhor_envio ? 'Melhor Envio' + (c.postar_em ? ' · postar em ' + c.endereco : ' · falta onde postar') : c.endereco,
+    c.falta_pagamento ? (c.falta_valor ? 'Falta ' + brl(c.falta_valor) : 'Falta pagamento') : '', c.entrega ? 'Entrega ' + data(c.entrega) : ''].filter(Boolean).join('\n');
+  return `<div class="rt-lin prazo-${esc(c.prazo)} ${c.rota_id ? 'na-rota' : ''}" draggable="true" data-rt-card="${esc(c.id)}" title="${esc(dica)}">
+      <div class="rt-lin-1"><b>#${esc(c.numero)}</b><span class="cortar">${esc(c.cliente || '')}</span>
+        ${c.falta_pagamento ? '<span class="rt-ico" title="Falta pagamento">$</span>' : ''}${c.melhor_envio ? '<span class="rt-ico me" title="Melhor Envio">ME</span>' : ''}</div>
+      <div class="rt-lin-2 cortar">${esc(rtLugares(c))}${c.rota_id ? ` · <b>${esc(c.rota_nome)}</b>` : ''}</div>
     </div>`;
 }
 
-/* ---------- rota (paradas) ---------- */
-function rtSub(p) {
-  const nums = (p.pedidos || []).map(x => '#' + x.numero).join(', ');
-  if (p.acao === 'retirar' && p.lugar === 'fornecedor')
-    return `${(p.pedidos || []).length} entrega · ${(p.retiradas || []).length} retirada${nums ? ' · ' + nums : ''}`;
-  if (p.acao === 'retirar' && p.lugar === 'balcao') return nums || 'nenhum pedido desta rota sai do balcão';
-  if (p.lugar === 'cliente' || p.lugar === 'postagem') return [nums, p.endereco].filter(Boolean).join(' · ');
-  return p.endereco || '';
+// painel da rota (D263)
+function rtHtmlPainel(r) {
+  const st = RT(), ro = r.rotas.find(x => x.id === st.rota);
+  return `<div class="chips rt-abas-rota">${r.rotas.map(x => `<button type="button" class="chip ${x.id === st.rota ? 'ativo' : ''}" data-rt-aba="${esc(x.id)}">${esc(x.nome)}</button>`).join('')}
+      <button type="button" class="chip" data-rt-nova title="Nova rota">+</button></div>
+    ${ro ? rtHtmlRota(ro) : '<div class="vazio small">Crie uma rota no "+" e arraste os pedidos para ela.</div>'}`;
 }
-function rtHtmlParada(p, rotaId) {
-  return `<div class="rt-parada acao-${esc(p.acao)} ${p.avisos.length ? 'com-aviso' : ''}" draggable="true" data-rt-parada="${esc(p.id)}" data-rota="${esc(rotaId)}" title="Arraste para mudar a ordem; clique para ver o detalhe">
-      <span class="rt-letra">${esc(p.letra || '')}</span>
-      <div class="rt-parada-txt"><b>${esc(p.titulo)}</b>
-        <div class="small muted cortar">${esc(rtSub(p))}</div>
-        ${p.avisos.map(a => `<span class="mk mk-amb">${esc(a)}</span>`).join('')}
-        ${p.lat == null ? '<span class="mk mk-cinza">sem ponto no mapa</span>' : ''}
-        ${p.observacao ? `<div class="small rt-obs">${esc(p.observacao)}</div>` : ''}</div>
-      <span class="seta">›</span>
+function rtHtmlParada(p, n, rotaId) {
+  const semPonto = p.lat == null;
+  const tira = (p.lugar === 'cliente' && p.pedido_id) || p.manual || p.acao === 'retirar';
+  return `<div class="rt-par ${semPonto ? 'sem-ponto' : p.avisos.length ? 'com-aviso' : 'acao-' + esc(p.acao)}" draggable="true" data-rt-parada="${esc(p.id)}" data-rota="${esc(rotaId)}" title="Arraste para mudar a ordem; clique para ver o detalhe">
+      <span class="rt-num">${n}</span>
+      <div class="rt-par-txt"><div class="cortar">${esc(rtLugarParada(p))}</div>
+        <div class="small muted cortar">${esc(rtFazerParada(p))}</div>
+        ${semPonto ? `<div class="small rt-semponto">Não aparece no mapa · <button type="button" class="btn link peq" data-rt-corrigir="${esc(p.id)}">corrigir</button></div>` : ''}
+        ${p.avisos.length ? `<div class="small rt-aviso cortar" title="${esc(p.avisos.join('\n'))}">⚠ ${esc(p.avisos[0])}${p.avisos.length > 1 ? ` (+${p.avisos.length - 1})` : ''}</div>` : ''}</div>
+      ${tira ? `<button type="button" class="rt-x" data-rt-x="${esc(p.id)}" aria-label="Tirar da rota" title="Tirar da rota">×</button>` : ''}
     </div>`;
 }
-function rtHtmlRota(ro, compacta) {
+function rtHtmlRota(ro, coluna) {
   const vis = ro.paradas.filter(p => !p.oculta), ocu = ro.paradas.filter(p => p.oculta);
-  return `<div class="rt-rota-cab"><b class="clicavel" data-rt-renomear="${esc(ro.id)}" title="Clique para trocar o nome">${esc(ro.nome)}</b>
+  return `<div class="rt-rota-cab"><b class="cortar" data-rt-renomear="${esc(ro.id)}" title="Clique para trocar o nome">${esc(ro.nome)}</b>
       <span class="small muted">${ro.pedidos} ${ro.pedidos == 1 ? 'pedido' : 'pedidos'}</span>
       <button type="button" class="btn link peq" data-rt-apagar="${esc(ro.id)}">Apagar</button></div>
     ${ro.avisos.length ? `<div class="alerta small rt-avisos">${ro.avisos.map(a => `<div>${esc(a)}</div>`).join('')}</div>` : ''}
     <div class="rt-paradas" data-rt-solta="${esc(ro.id)}">
-      ${vis.length ? vis.map(p => rtHtmlParada(p, ro.id)).join('') : '<div class="vazio small">Arraste os cards para cá.</div>'}
+      ${vis.length ? vis.map((p, i) => rtHtmlParada(p, i + 1, ro.id)).join('') : '<div class="vazio small">Arraste os pedidos para cá ou use "Adicionar destino".</div>'}
+    </div>
+    <div class="rt-add" data-rt-add="${esc(ro.id)}">
+      <button type="button" class="btn link" data-rt-add-abrir>+ Adicionar destino</button>
+      <div class="rt-add-caixa" hidden>
+        <input type="search" data-rt-add-busca placeholder="Nº do pedido ou cliente" autocomplete="off">
+        <div class="rt-add-res" data-rt-add-res></div>
+        <div class="rt-add-atalhos small">
+          <button type="button" class="btn link peq" data-rt-add-lugar="balcao">Balcão</button>
+          <button type="button" class="btn link peq" data-rt-add-lugar="fornecedor">Fornecedor</button>
+          <button type="button" class="btn link peq" data-rt-add-lugar="endereco">Endereço (Google)</button>
+          <button type="button" class="btn link peq" data-rt-add-lugar="cliente">Endereço de cliente</button></div>
+      </div>
     </div>
     ${ocu.length ? blocoExp('rt-ocu-' + ro.id, `Paradas tiradas (${ocu.length})`, ocu.map(p => `<div class="small rt-ocu">${esc(p.titulo)} <button type="button" class="btn link peq" data-rt-mostrar="${esc(p.id)}">Voltar para a rota</button></div>`).join(''), false, 'leve') : ''}
-    <div class="rt-rota-pe"><button type="button" class="btn peq" data-rt-nova-parada="${esc(ro.id)}">+ Parada</button>
-      ${compacta ? '' : '<span class="small muted">Veículo, preço e chamar: Parte A3.</span>'}</div>
-    ${ro.notas.length ? blocoExp('rt-notas-' + ro.id, 'O que mudou', ro.notas.map(n => `<div class="small">${esc(dataHora(n.em))} · ${esc(n.texto)}</div>`).join(''), false, 'leve') : ''}`;
-}
-function rtHtmlMapa(r) {
-  const st = RT(), ro = r.rotas.find(x => x.id === st.rota);
-  return `<div class="rt-mapa-slot"></div>
-    <div class="rt-painel">
-      <div class="chips rt-abas-rota">${r.rotas.map(x => `<button type="button" class="chip ${x.id === st.rota ? 'ativo' : ''}" data-rt-aba="${esc(x.id)}">${esc(x.nome)}</button>`).join('')}
-        <button type="button" class="chip" data-rt-nova title="Nova rota">+ Nova rota</button></div>
-      ${ro ? rtHtmlRota(ro) : '<div class="vazio small">Crie uma rota e arraste os cards para ela.</div>'}
-    </div>`;
+    ${ro.notas.length ? blocoExp('rt-notas-' + ro.id, 'O que mudou', ro.notas.map(n => `<div class="small">${esc(dataHora(n.em))} · ${esc(n.texto)}</div>`).join(''), false, 'leve') : ''}
+    ${coluna ? '' : '<div class="small muted rt-pe">Veículo, preço e chamar: Parte A3.</div>'}`;
 }
 function rtHtmlColunas(r) {
   return `<div class="rt-colunas">${r.rotas.map(ro => `<div class="rt-col painel">${rtHtmlRota(ro, true)}</div>`).join('')}
@@ -122,71 +148,110 @@ function rtHtmlColunas(r) {
 /* ---------- eventos ---------- */
 function rtLigar(el, r) {
   const st = RT();
-  const ol = $('[data-rt-olho]', el); if (ol) ol.onclick = () => { st.prod = !st.prod; rtDesenhar(rtDados); };
+  const redesenha = () => rtDesenhar(rtDados);
+  $$('[data-rt-aba-ped]', el).forEach(b => b.onclick = () => { st.aba = b.dataset.rtAbaPed; redesenha(); });
   const bu = $('[data-rt-busca]', el);
-  if (bu) { let t; bu.oninput = () => { clearTimeout(t); t = setTimeout(() => { st.busca = bu.value; const p = bu.selectionStart; rtDesenhar(rtDados); const n = $('[data-rt-busca]', rtEl); if (n) { n.focus(); n.setSelectionRange(p, p); } }, 250); }; }
-  $$('[data-rt-aba]', el).forEach(b => b.onclick = () => { st.rota = b.dataset.rtAba; rtDesenhar(rtDados); });
+  if (bu) { let t; bu.oninput = () => { clearTimeout(t); t = setTimeout(() => { st.busca = bu.value; const p = bu.selectionStart; redesenha(); const n = $('[data-rt-busca]', rtEl); if (n) { n.focus(); n.setSelectionRange(p, p); } }, 250); }; }
+  $$('[data-rt-jan-min]', el).forEach(b => b.onclick = () => { st.jan = { ...(st.jan || {}), min: !(st.jan || {}).min }; redesenha(); });
+  rtLigarJanela(el);
+  $$('[data-rt-aba]', el).forEach(b => b.onclick = () => { st.rota = b.dataset.rtAba; redesenha(); });
   $$('[data-rt-nova]', el).forEach(b => b.onclick = async () => { const x = await rtAcao('rota_salvar', {}, b); st.rota = x.rota_id; rtDesenhar(x); });
   $$('[data-rt-apagar]', el).forEach(b => b.onclick = async () => {
     const ro = r.rotas.find(x => x.id === b.dataset.rtApagar);
     if (await confirmar(`Apagar a ${ro.nome}? Os pedidos voltam para a lista.`, 'Apagar', true)) rtAcao('rota_salvar', { id: ro.id, apagar: true }, b);
   });
   $$('[data-rt-renomear]', el).forEach(b => b.onclick = () => rtRenomear(r.rotas.find(x => x.id === b.dataset.rtRenomear)));
-  $$('[data-rt-incluir]', el).forEach(b => b.onclick = async () => {
-    let rid = st.rota;
-    if (!rid) { const x = await rtAcao('rota_salvar', {}, b); rid = st.rota = x.rota_id; }
-    rtAcao('rota_pedido', { pedido_id: b.dataset.rtIncluir, rota_id: rid }, b);
-  });
-  $$('[data-rt-tirar]', el).forEach(b => b.onclick = () => rtAcao('rota_pedido', { pedido_id: b.dataset.rtTirar, rota_id: null }, b));
-  $$('[data-rt-me]', el).forEach(b => b.onclick = () => rtModalMelhorEnvio(r.cards.find(c => c.id === b.dataset.rtMe)));
+  $$('[data-rt-card]', el).forEach(d => d.onclick = () => rtModalPedido(r.cards.find(c => c.id === d.dataset.rtCard)));
   $$('[data-rt-mostrar]', el).forEach(b => b.onclick = () => rtAcao('rota_parada', { id: b.dataset.rtMostrar, mostrar: true }, b));
-  $$('[data-rt-nova-parada]', el).forEach(b => b.onclick = () => rtModalNovaParada(b.dataset.rtNovaParada));
+  $$('[data-rt-x]', el).forEach(b => b.onclick = e => { e.stopPropagation(); rtTirar(b.dataset.rtX, b); });
+  $$('[data-rt-corrigir]', el).forEach(b => b.onclick = e => { e.stopPropagation(); rtCorrigir(rtParada(b.dataset.rtCorrigir)); });
   $$('[data-rt-parada]', el).forEach(d => d.onclick = e => { if (!e.target.closest('a,button')) rtModalParada(d.dataset.rtParada); });
+  $$('[data-rt-add]', el).forEach(box => rtLigarAdicionar(box, r));
+  rtLigarArrastar(el);
+}
 
-  // arrastar: card → rota (põe o pedido), parada → outra posição, entrega → outra rota, entrega → lista (tira da rota)
+// tirar pela ×: entrega tira o pedido; parada à mão sai; retirada automática fica em "Paradas tiradas"
+function rtTirar(id, btn) {
+  const p = rtParada(id); if (!p) return;
+  if (p.lugar === 'cliente' && p.pedido_id) return rtAcao('rota_pedido', { pedido_id: p.pedido_id, rota_id: null }, btn);
+  return rtAcao('rota_parada', { id, tirar: true }, btn);
+}
+
+// "Adicionar destino": pedido (número ou cliente) entra com entrega e retirada; atalhos para as paradas à mão
+function rtLigarAdicionar(box, r) {
+  const rotaId = box.dataset.rtAdd, caixa = box.querySelector('.rt-add-caixa'), inp = box.querySelector('[data-rt-add-busca]'), res = box.querySelector('[data-rt-add-res]');
+  box.querySelector('[data-rt-add-abrir]').onclick = () => { caixa.hidden = !caixa.hidden; if (!caixa.hidden) inp.focus(); };
+  inp.oninput = () => {
+    const q = inp.value.trim().toLowerCase();
+    if (!q) { res.innerHTML = ''; return; }
+    const achados = r.cards.filter(c => c.rota_id !== rotaId && (String(c.numero).toLowerCase().startsWith(q) || String(c.cliente || '').toLowerCase().includes(q))).slice(0, 8);
+    res.innerHTML = achados.length ? achados.map(c => `<button type="button" class="rt-add-item" data-rt-add-ped="${esc(c.id)}"><b>#${esc(c.numero)}</b> <span class="cortar">${esc(c.cliente || '')}</span>
+        <span class="small muted cortar">${esc(rtLugares(c))}${c.rota_id ? ' · está na ' + esc(c.rota_nome) : ''}</span></button>`).join('')
+      : '<div class="small muted">Nenhum pedido pronto ou para hoje com esse número ou cliente.</div>';
+    res.querySelectorAll('[data-rt-add-ped]').forEach(b => b.onclick = () => rtAcao('rota_pedido', { pedido_id: b.dataset.rtAddPed, rota_id: rotaId }, b));
+  };
+  box.querySelectorAll('[data-rt-add-lugar]').forEach(b => b.onclick = () => rtModalNovaParada(rotaId, b.dataset.rtAddLugar));
+}
+
+// janelinha: arrastar pela barra; a posição fica guardada enquanto a aba estiver aberta
+function rtLigarJanela(el) {
+  const jan = $('[data-rt-jan]', el), barra = $('[data-rt-jan-barra]', el), area = $('[data-rt-area]', el);
+  if (!jan || !barra || !area) return;
+  barra.onpointerdown = e => {
+    if (e.target.closest('button')) return;
+    const a = area.getBoundingClientRect(), j = jan.getBoundingClientRect(), dx = e.clientX - j.left, dy = e.clientY - j.top;
+    barra.setPointerCapture(e.pointerId);
+    const mover = ev => {
+      const x = Math.max(0, Math.min(a.width - j.width, ev.clientX - a.left - dx)), y = Math.max(0, Math.min(a.height - 40, ev.clientY - a.top - dy));
+      jan.style.left = x + 'px'; jan.style.top = y + 'px'; jan.style.right = 'auto';
+      RT().jan = { ...(RT().jan || {}), x: Math.round(x), y: Math.round(y) };
+    };
+    barra.onpointermove = mover;
+    barra.onpointerup = () => { barra.onpointermove = null; barra.onpointerup = null; };
+  };
+}
+
+// arrastar: pedido → rota; parada → outra posição; entrega → outra rota; entrega → janelinha (tira da rota)
+function rtLigarArrastar(el) {
   $$('[data-rt-card]', el).forEach(c => c.ondragstart = e => {
     rtArrasto = { t: 'card', id: c.dataset.rtCard, el: c }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.dataset.rtCard);
   });
   $$('[data-rt-parada]', el).forEach(c => c.ondragstart = e => {
     rtArrasto = { t: 'parada', id: c.dataset.rtParada, rota: c.dataset.rota, el: c }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.dataset.rtParada);
   });
-  const limparMarca = () => $$('.rt-antes,.rt-fim,.rt-solta-sobre', el).forEach(x => x.classList.remove('rt-antes', 'rt-fim', 'rt-solta-sobre'));
+  const limpar = () => $$('.rt-antes,.rt-fim,.rt-solta-sobre', el).forEach(x => x.classList.remove('rt-antes', 'rt-fim', 'rt-solta-sobre'));
   $$('[data-rt-solta]', el).forEach(z => {
     z.ondragover = e => {
-      if (!rtArrasto) return; e.preventDefault(); limparMarca();
-      if (z.dataset.rtSolta === 'fora') { z.classList.add('rt-solta-sobre'); return; }
-      const { antes } = rtPosicao(z, e.clientY);
+      if (!rtArrasto) return; e.preventDefault(); limpar();
+      if (z.dataset.rtSolta === 'fora') { if (rtArrasto.t === 'parada') z.classList.add('rt-solta-sobre'); return; }
+      const { antes } = rtPosicao(z, e.clientY, rtArrasto.el);
       if (antes) antes.classList.add('rt-antes'); else z.classList.add('rt-fim');
     };
-    z.ondragleave = e => { if (!z.contains(e.relatedTarget)) limparMarca(); };
+    z.ondragleave = e => { if (!z.contains(e.relatedTarget)) limpar(); };
     z.ondrop = async e => {
-      e.preventDefault(); limparMarca();
+      e.preventDefault(); limpar();
       const a = rtArrasto; rtArrasto = null; if (!a) return;
       const alvo = z.dataset.rtSolta, { pos } = rtPosicao(z, e.clientY, a.el);
       if (alvo === 'fora') {
         if (a.t === 'card') return;
         const p = rtParada(a.id);
-        if (p && p.acao === 'entregar' && p.lugar === 'cliente') return rtAcao('rota_pedido', { pedido_id: p.pedido_id, rota_id: null });
-        return toast('Para tirar esta parada, clique nela e use "Tirar".', true);
+        if (p && p.lugar === 'cliente' && p.pedido_id) return rtAcao('rota_pedido', { pedido_id: p.pedido_id, rota_id: null });
+        return toast('Para tirar esta parada, use o × dela.', true);
       }
       if (a.t === 'card') return rtAcao('rota_pedido', { pedido_id: a.id, rota_id: alvo, posicao: pos });
       if (a.rota === alvo) return rtAcao('rota_parada', { id: a.id, posicao: pos });
       const p = rtParada(a.id);
-      if (p && p.acao === 'entregar' && p.lugar === 'cliente') return rtAcao('rota_pedido', { pedido_id: p.pedido_id, rota_id: alvo, posicao: pos });
+      if (p && p.lugar === 'cliente' && p.pedido_id) return rtAcao('rota_pedido', { pedido_id: p.pedido_id, rota_id: alvo, posicao: pos });
       toast('Só a entrega de um pedido muda de rota. A retirada vai junto com o pedido.', true);
     };
   });
-  $$('[draggable]', el).forEach(c => c.ondragend = () => { rtArrasto = null; limparMarca(); });
+  $$('[draggable]', el).forEach(c => c.ondragend = () => { rtArrasto = null; limpar(); });
 }
-// posição (1, 2, …) onde a coisa arrastada vai entrar, sem contar ela mesma
+// posição (1, 2, …) onde a coisa arrastada entra, sem contar ela mesma
 function rtPosicao(zona, y, arrastado) {
   const filhos = [...zona.querySelectorAll('[data-rt-parada]')].filter(x => x !== arrastado);
   const i = filhos.findIndex(x => { const b = x.getBoundingClientRect(); return y < b.top + b.height / 2; });
   return { pos: i < 0 ? filhos.length + 1 : i + 1, antes: i < 0 ? null : filhos[i] };
-}
-function rtParada(id) {
-  for (const ro of (rtDados?.rotas || [])) { const p = ro.paradas.find(x => x.id === id); if (p) return Object.assign({ _rota: ro }, p); }
-  return null;
 }
 
 /* ---------- janelas ---------- */
@@ -197,15 +262,34 @@ function rtRenomear(ro) {
   m.el.querySelector('[data-s]').onclick = async ev => { await rtAcao('rota_salvar', { id: ro.id, nome: m.el.querySelector('[data-n]').value }, ev.currentTarget); m.fechar(); };
 }
 
+// pedido da janelinha: detalhes e ações (pôr na rota aberta, tirar, Melhor Envio)
+function rtModalPedido(c) {
+  if (!c) return;
+  const st = RT(), aberta = rtDados.rotas.find(x => x.id === st.rota);
+  const m = abrirModal({ titulo: `Pedido #${c.numero} · ${c.cliente || ''}`, corpo: `
+      <div class="small"><span class="muted">Onde está:</span> ${esc(rtLugares(c))}${c.outros ? ` · +${c.outros} em outras etapas` : ''}</div>
+      <div class="small"><span class="muted">${c.melhor_envio ? 'Melhor Envio · postar em' : 'Entrega em'}:</span> ${esc(c.endereco || (c.melhor_envio ? 'falta informar' : 'sem endereço'))}${c.endereco && !c.tem_ponto ? ' <span class="mk mk-verm">sem ponto no mapa</span>' : ''}</div>
+      <div class="small"><span class="muted">Data de entrega:</span> ${c.entrega ? esc(data(c.entrega)) : '—'}</div>
+      ${c.falta_pagamento ? `<div class="small"><span class="mk mk-verm">${c.falta_valor ? 'Falta ' + esc(brl(c.falta_valor)) : 'Falta pagamento'}</span> <span class="muted">só aviso: quem cobra é a Fátima, depois da entrega</span></div>` : ''}
+      ${c.rota_id ? `<div class="small">Está na <b>${esc(c.rota_nome)}</b>.</div>` : ''}
+      <div class="small"><a href="#/pedido/${esc(c.id)}">Abrir o pedido</a></div>`,
+    rodape: `<button class="btn" data-me>${c.melhor_envio ? 'Melhor Envio…' : 'Sai pelo Melhor Envio'}</button>
+      ${c.rota_id ? '<button class="btn perigo" data-tira>Tirar da rota</button>' : ''}
+      ${aberta && c.rota_id !== aberta.id ? `<button class="btn prim" data-poe>Pôr na ${esc(aberta.nome)}</button>` : ''}` });
+  const q = s => m.el.querySelector(s);
+  q('[data-me]').onclick = () => { m.fechar(); rtModalMelhorEnvio(c); };
+  if (q('[data-tira]')) q('[data-tira]').onclick = e => rtAcao('rota_pedido', { pedido_id: c.id, rota_id: null }, e.currentTarget).then(() => m.fechar());
+  if (q('[data-poe]')) q('[data-poe]').onclick = e => rtAcao('rota_pedido', { pedido_id: c.id, rota_id: aberta.id }, e.currentTarget).then(() => m.fechar());
+}
+
 // detalhe da parada: texto do motoboy, quem recebe, observação, subir/descer, tirar
 function rtModalParada(id) {
   const p = rtParada(id); if (!p) return;
   const ro = p._rota, vis = ro.paradas.filter(x => !x.oculta), k = vis.findIndex(x => x.id === id);
-  const entregaPed = p.acao === 'entregar' && p.lugar === 'cliente' && p.pedido_id;
   const peds = [...(p.pedidos || []), ...(p.retiradas || []).map(x => ({ ...x, retirada: true }))];
-  const m = abrirModal({ titulo: `${p.letra ? p.letra + ' · ' : ''}${p.titulo}`, largo: true, corpo: `
+  const m = abrirModal({ titulo: `${k >= 0 ? (k + 1) + ' · ' : ''}${p.titulo}`, largo: true, corpo: `
       <div class="grade g2">
-        <div><div class="small muted">Endereço</div>${esc(p.endereco || 'sem endereço')}${p.lat == null ? ' <span class="mk mk-cinza">sem ponto no mapa</span>' : ''}</div>
+        <div><div class="small muted">Endereço</div>${esc(p.endereco || 'sem endereço')}${p.lat == null ? ' <span class="mk mk-verm">não aparece no mapa</span>' : ''}</div>
         <div><div class="small muted">Quem recebe / contato</div>${esc(p.quem || '—')}${p.telefone ? ' · ' + esc(fmtTel(p.telefone)) : ''}</div>
       </div>
       ${peds.length ? `<div><div class="small muted">Pedidos</div>${peds.map(x => `<div class="small"><a href="#/pedido/${esc(x.id)}">#${esc(x.numero)}</a>${x.retirada ? ' <span class="mk mk-cinza">retirada: vai para o balcão</span>' : ''} ${esc(x.itens || '')}</div>`).join('')}</div>` : ''}
@@ -213,27 +297,45 @@ function rtModalParada(id) {
       <div><div class="small muted">Texto para o motoboy</div><pre class="rt-texto">${esc(p.texto || '—')}</pre></div>
       <label class="campo">Observação (o que fazer nesta parada)<textarea data-obs rows="2" maxlength="300">${esc(p.observacao || '')}</textarea></label>`,
     rodape: `${p.oculta ? '' : `<button class="btn" data-sobe ${k <= 0 ? 'disabled' : ''}>↑ Subir</button><button class="btn" data-desce ${k < 0 || k >= vis.length - 1 ? 'disabled' : ''}>↓ Descer</button>`}
-      ${entregaPed ? '<button class="btn perigo" data-tira-ped>Tirar o pedido da rota</button>' : (p.manual || p.acao === 'retirar') ? '<button class="btn perigo" data-tira>Tirar parada</button>' : ''}
+      ${p.lat == null ? '<button class="btn" data-cor>Corrigir o endereço</button>' : ''}
       <button class="btn prim" data-s>Salvar observação</button>` });
   const q = s => m.el.querySelector(s);
   const ir = (dados, bt) => rtAcao('rota_parada', dados, bt).then(() => m.fechar());
   if (q('[data-sobe]')) q('[data-sobe]').onclick = e => ir({ id, posicao: k }, e.currentTarget);
   if (q('[data-desce]')) q('[data-desce]').onclick = e => ir({ id, posicao: k + 2 }, e.currentTarget);
-  if (q('[data-tira]')) q('[data-tira]').onclick = e => ir({ id, tirar: true }, e.currentTarget);
-  if (q('[data-tira-ped]')) q('[data-tira-ped]').onclick = e => rtAcao('rota_pedido', { pedido_id: p.pedido_id, rota_id: null }, e.currentTarget).then(() => m.fechar());
+  if (q('[data-cor]')) q('[data-cor]').onclick = () => { m.fechar(); rtCorrigir(p); };
   q('[data-s]').onclick = e => ir({ id, observacao: q('[data-obs]').value }, e.currentTarget);
 }
 
+// "corrigir" (D266): abre a busca do Google do lugar certo; quem não pode editar recebe onde pedir
+async function rtCorrigir(p) {
+  if (!p) return;
+  if (p.lugar === 'balcao') {
+    if (!pode('gerencia_cadastros')) return toast('Peça a quem cuida dos cadastros: Cadastros → Fornecedores → Balcão → Editar.', true);
+    return modalBalcao();
+  }
+  if (p.lugar === 'fornecedor') {
+    if (!pode('gerencia_cadastros')) return toast('Peça a quem cuida dos cadastros: Cadastros → Fornecedores → abrir o fornecedor.', true);
+    return modalFornecedor(p.fornecedor_id, () => recarregar());
+  }
+  if (p.lugar === 'cliente' && p.pedido_id) {
+    if (!pode('cadastra_clientes')) return toast('Peça ao vendedor para corrigir o endereço no cadastro do cliente.', true);
+    const ped = (await api('obter_pedido', { id: p.pedido_id })).pedido;
+    return modalCliente(ped.cliente_id, () => recarregar());
+  }
+  toast('Tire esta parada e adicione de novo com o endereço escolhido na busca do Google.', true);
+}
+
 // parada à mão: retirar ou deixar no balcão, num fornecedor, num cliente ou em outro endereço, com observação
-function rtModalNovaParada(rotaId) {
+function rtModalNovaParada(rotaId, lugarIni = 'balcao') {
   const forn = rtDados.fornecedores || [];
-  const m = abrirModal({ titulo: 'Nova parada', largo: true, corpo: `
-      <div class="chips" data-acao>
+  const m = abrirModal({ titulo: 'Adicionar destino', largo: true, corpo: `
+      <div class="chips">
         <label class="check"><input type="radio" name="rt-acao" value="retirar" checked> Retirar / buscar</label>
         <label class="check"><input type="radio" name="rt-acao" value="entregar"> Deixar / entregar</label></div>
       <label class="campo">Onde<select data-lugar>
         <option value="balcao">Balcão da GVH</option><option value="fornecedor">Fornecedor</option>
-        <option value="cliente">Endereço de um cliente</option><option value="endereco">Outro endereço</option></select></label>
+        <option value="cliente">Endereço de um cliente</option><option value="endereco">Outro endereço (busca do Google)</option></select></label>
       <label class="campo" data-l="fornecedor" hidden>Fornecedor<select data-forn><option value="">Escolha…</option>
         ${forn.map(f => `<option value="${esc(f.id)}">${esc(f.nome)}${f.tem_ponto ? '' : ' (sem endereço no mapa)'}</option>`).join('')}</select></label>
       <div data-l="cliente" hidden><label class="campo" style="position:relative">Cliente<input type="text" data-cli placeholder="Digite o nome ou o documento" autocomplete="off"></label>
@@ -245,12 +347,12 @@ function rtModalNovaParada(rotaId) {
   let ed = null, endCli = null;
   const mostrar = () => { const l = q('[data-lugar]').value; m.el.querySelectorAll('[data-l]').forEach(x => x.hidden = x.dataset.l !== l);
     if (l === 'endereco' && !ed) ed = editorEnderecos(q('[data-end]'), [], true, { unico: true, titulo: '' }); };
-  q('[data-lugar]').onchange = mostrar;
+  q('[data-lugar]').value = lugarIni; q('[data-lugar]').onchange = mostrar; mostrar();
   ligarBuscaCliente(q('[data-cli]'), async c => {
     q('[data-cli]').value = c.nome_fantasia || c.nome; endCli = null;
     const box = q('[data-cli-ends]'); box.textContent = 'Carregando endereços…';
     const l = ((await api('obter_cliente', { id: c.id }, true).catch(() => ({}))).cliente?.enderecos || []).filter(e => e.ativo !== false);
-    box.innerHTML = l.length ? l.map(e => `<label class="check"><input type="radio" name="rt-ce" value="${esc(e.id)}"> <b>${esc(e.nome || '')}</b> ${esc(enderecoCliente(e))}</label>`).join('')
+    box.innerHTML = l.length ? l.map(e => `<label class="check quebra"><input type="radio" name="rt-ce" value="${esc(e.id)}"> <b>${esc(e.nome || '')}</b> ${esc(enderecoCliente(e))}</label>`).join('')
       : 'Este cliente não tem endereço cadastrado. Use "Outro endereço".';
     box.querySelectorAll('input').forEach(i => i.onchange = () => { endCli = i.value; });
   });
@@ -282,40 +384,39 @@ function rtModalMelhorEnvio(c) {
   };
 }
 
-/* ---------- mapa ----------
+/* ---------- mapa (D265) ----------
    Um mapa só por aba aberta (cada mapa novo conta na cota do Google): o mesmo é reaproveitado a cada desenho.
-   Pinos das paradas da rota aberta, ligados em linha reta na ordem (A2a). */
+   Só os pinos numerados da rota aberta, sem linha. */
 async function rtMapa(slot, ro) {
   if (!slot) return;
   const gm = await googleMaps().catch(() => null);
   if (!slot.isConnected) return;
   if (!gm) { slot.innerHTML = '<div class="vazio small">O mapa do Google não abriu. A rota funciona do mesmo jeito.</div>'; return; }
   try {
-    const [{ Map, Polyline }, { Marker }, { LatLngBounds, SymbolPath }] = await Promise.all([gm.importLibrary('maps'), gm.importLibrary('marker'), gm.importLibrary('core')]);
+    const [{ Map }, { Marker }, { LatLngBounds, SymbolPath }] = await Promise.all([gm.importLibrary('maps'), gm.importLibrary('marker'), gm.importLibrary('core')]);
     let M = S.cache.rtMapa;
     if (!M) {
       const div = document.createElement('div'); div.className = 'rt-mapa';
       const b = rtDados?.balcao?.endereco || {};
       const centro = b.lat != null ? { lat: +b.lat, lng: +b.lng } : { lat: -23.55, lng: -46.63 };
-      M = S.cache.rtMapa = { div, marc: [], linha: null,
-        map: new Map(div, { center: centro, zoom: 12, mapTypeControl: false, streetViewControl: false, fullscreenControl: false, clickableIcons: false }) };
+      M = S.cache.rtMapa = { div, marc: [],
+        map: new Map(div, { center: centro, zoom: 11, mapTypeControl: false, streetViewControl: false, fullscreenControl: false, clickableIcons: false }) };
     }
     slot.replaceChildren(M.div);
     M.marc.forEach(x => x.setMap(null)); M.marc = [];
-    if (M.linha) { M.linha.setMap(null); M.linha = null; }
-    const pts = (ro?.paradas || []).filter(p => !p.oculta && p.lat != null);
+    const vis = (ro?.paradas || []).filter(p => !p.oculta);
+    const pts = vis.map((p, i) => ({ p, n: i + 1 })).filter(x => x.p.lat != null);
     if (!pts.length) return;
     const bounds = new LatLngBounds();
-    pts.forEach(p => {
+    pts.forEach(({ p, n }) => {
       const pos = { lat: +p.lat, lng: +p.lng }; bounds.extend(pos);
-      const mk = new Marker({ position: pos, map: M.map, title: `${p.letra} · ${p.titulo}`,
-        label: { text: String(p.letra || ''), color: '#fff', fontSize: '12px', fontWeight: '600' },
+      const mk = new Marker({ position: pos, map: M.map, title: `${n} · ${p.titulo}`,
+        label: { text: String(n), color: '#fff', fontSize: '12px', fontWeight: '600' },
         icon: { path: SymbolPath.CIRCLE, scale: 13, fillColor: p.avisos.length ? '#c9861a' : p.acao === 'retirar' ? '#1d262d' : '#00a986', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 } });
       mk.addListener('click', () => rtModalParada(p.id));
       M.marc.push(mk);
     });
-    if (pts.length > 1) M.linha = new Polyline({ map: M.map, path: pts.map(p => ({ lat: +p.lat, lng: +p.lng })), strokeColor: '#2f6f9f', strokeOpacity: .8, strokeWeight: 4 });
     if (pts.length === 1) { M.map.setCenter(bounds.getCenter()); M.map.setZoom(14); }
-    else M.map.fitBounds(bounds, { top: 40, bottom: 40, left: 380, right: 40 });
+    else M.map.fitBounds(bounds, { top: 60, bottom: 60, left: 400, right: 300 });
   } catch (e) { slot.innerHTML = `<div class="vazio small">O mapa do Google não abriu (${esc(e.message || 'erro')}). A rota funciona do mesmo jeito.</div>`; }
 }
