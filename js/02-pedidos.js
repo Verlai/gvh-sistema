@@ -50,10 +50,10 @@ function blocoFinanceiroInicio(pd, fin) {
   return `${cabInicio('Financeiro')}
     <div class="grade ${lm ? 'g4' : 'g3'}">
       ${cartaoInicio('#/conciliacao', brl(rc.mes), 'Recebido no mês', linInicio(`Hoje: ${brl(rc.hoje)}`))}
-      ${cartaoInicio('#/resultado', brl(ar.sete_dias), 'A receber nos próximos 7 dias',
-        linInicio(`Hoje: ${brl(ar.hoje)} · até o fim do mês: ${brl(ar.ate_fim_mes)}`) + (Number(ar.atrasado_qtd) ? vermInicio(`Atrasado: ${brl(ar.atrasado)} (${esc(ar.atrasado_qtd)})`) : ''), 'abrirFluxoCaixa()')}
-      ${cartaoInicio('#/contas-pagar', brl(ap.sete_dias), 'A pagar nos próximos 7 dias',
-        linInicio(`Hoje: ${brl(ap.hoje)} · até o fim do mês: ${brl(ap.ate_fim_mes)}`) + (Number(ap.vencido_qtd) ? vermInicio(`Vencido: ${brl(ap.vencido)} (${esc(ap.vencido_qtd)})`) : '')
+      ${cartaoInicio('#/resultado', brl(ar.ate_fim_mes), 'A receber até o fim do mês',
+        linInicio(`Hoje: ${brl(ar.hoje)} · próximos 7 dias: ${brl(ar.sete_dias)}`) + (Number(ar.atrasado_qtd) ? vermInicio(`Atrasado: ${brl(ar.atrasado)} (${esc(ar.atrasado_qtd)})`) : ''), 'abrirFluxoCaixa()')}
+      ${cartaoInicio('#/contas-pagar', brl(ap.ate_fim_mes), 'A pagar até o fim do mês',
+        linInicio(`Hoje: ${brl(ap.hoje)} · próximos 7 dias: ${brl(ap.sete_dias)}`) + (Number(ap.vencido_qtd) ? vermInicio(`Vencido: ${brl(ap.vencido)} (${esc(ap.vencido_qtd)})`) : '')
         + (Number(ap.a_confirmar_qtd) ? linInicio(`${esc(ap.a_confirmar_qtd)} a confirmar`) : ''))}
       ${lm ? cartaoInicio('#/resultado', `<span class="${Number(lm.lucro) < 0 ? 'lucro-menos' : 'lucro-mais'}">${brl(lm.lucro)}</span>`, 'Lucro estimado do mês',
         linInicio(`${lm.pct !== null ? String(lm.pct).replace('.', ',') + '% das vendas · ' : ''}${pedQtd(lm.pedidos_qtd)}`)
