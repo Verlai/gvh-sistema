@@ -21,6 +21,8 @@ const seloRepete = (c, longo) => c.parcelas ? badge(`Parcela ${c.parcela}/${c.pa
 const AUTO_CP = { comissao: ['Comissão', '#/comissoes', 'Comissões'], designer: ['Designer', '#/arte', 'Arte › Pagamento dos designers'],   // aba do Diretor na tela Arte (D239)
                   salario: ['Salário', '#/usuarios', 'cadastro do usuário'] };
 const eAutoCP = c => !!AUTO_CP[c.origem];
+// conta do plano marcada como pessoal: ao pagar, abate o pró-labore do mês (D308)
+const seloPessoal = c => c.conta_id && ((S.plano?.contas || []).find(p => p.id === Number(c.conta_id)) || {}).pessoal ? badge('Pró-labore', 'b-digital') : '';
 const seloAuto = c => eAutoCP(c) ? badge(AUTO_CP[c.origem][0], 'b-digital') : c.origem === 'adiantamento' ? badge('Adiantamento', 'b-digital') : '';
 /* ---------- Enviar ao Inter (Parte 3, D207–D210) ----------
    O banco decide o que pode ir (c.inter.pode_enviar / motivo); o n8n manda ao Inter e o pagamento fica
@@ -232,6 +234,7 @@ rota('contas-pagar', async (_p, el) => {
         Conta cujo valor ainda não se sabe (luz, água…) entra como <b>prevista</b>, com o valor aproximado; quando o valor certo chega, é só lançar: ele entra no lugar da prevista do mesmo beneficiário (até 20 dias de diferença no vencimento).
         Em "Repetição": "Todo mês, sem fim" faz nascer a conta do mês seguinte ao pagar; "Parcelado" (ex.: parcela 3 de 10) faz nascer a próxima parcela até a última. Conta paga de outro jeito ou <b>aos poucos</b>: use "Marcar pagamento" e marque uma ou mais saídas do extrato. Enquanto a soma não chega ao valor, a conta fica em aberto só com o que falta.
         Nada é apagado: cancelar guarda o motivo.
+        <b>Pró-labore:</b> conta com este selo é gasto pessoal do Diretor; ao ser paga, abate o pró-labore do mês.
         <b>Contas por e-mail:</b> marque o e-mail com o marcador "Contas a pagar" no Gmail da diretoria@. Às 7h dos dias úteis (ou em "Ler e-mails agora") o sistema lê o boleto, lança a conta (ou põe o boleto na conta que já existe) e guarda o PDF no Drive; a conta fica "A confirmar", fora dos totais, e chega uma tarefa para o João Carlos confirmar. Se o extrato mostrar o pagamento antes, ela se confirma sozinha.
         O arquivo da conta (boleto, nota) vai para o Drive compartilhado das contas a pagar, na pasta do mês do vencimento, com data, nome e valor no nome; trocar manda o antigo para a lixeira do Drive. Ao anexar, o sistema confere se o boleto é desta conta (data e valor). Boleto com senha: escreva a senha na conta; a próxima parcela já nasce com ela.<br>
         <b>Comissão</b> (de cada vendedor, vence no 5º dia útil do mês seguinte) e <b>Designer</b> (artes prontas de segunda a domingo, vence na terça seguinte) entram sozinhas, com o valor das telas Comissões e Arte › Pagamento dos designers, e não são editadas aqui.
@@ -280,7 +283,7 @@ function tabelaContasPagar(cs) {
     <tbody>${cs.map(c => `<tr>
       <td>${c.inter && c.inter.pode_enviar ? `<input type="checkbox" data-cp-marca="${esc(c.id)}" title="Marcar para enviar ao Inter">` : ''}</td>
       <td class="num">${data(c.vencimento)}</td>
-      <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A confirmar', 'b-azul') : ''}${c.situacao === 'prevista' ? ' ' + badge('Prevista', 'b-cinza') : ''}${seloInter(c)}
+      <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloPessoal(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A confirmar', 'b-azul') : ''}${c.situacao === 'prevista' ? ' ' + badge('Prevista', 'b-cinza') : ''}${seloInter(c)}
         <div class="small muted">${esc([FORMAS_CP[c.forma] || '', c.descricao].filter(Boolean).join(' · '))}</div></td>
       <td class="small">${c.conta_id ? esc(nomeConta(c.conta_id)) : '<span class="muted">sem conta</span>'}</td>
       <td class="dir num">${brl(faltaCP(c))}${Number(c.pago_total) ? `<div class="small muted">falta · pago ${brl(c.pago_total)} de ${brl(c.valor)}</div>` : ''}${c.situacao === 'prevista' ? '<div class="small muted">previsto</div>' : ''}</td>
@@ -308,7 +311,7 @@ function verContaPagar(id) {
     : it.ultimo ? `${badge(it.ultimo.rotulo, ['recusado', 'falhou'].includes(it.ultimo.situacao) ? 'b-vermelho' : 'b-cinza')} <span class="small muted">${esc([dataHora(it.ultimo.em), it.ultimo.erro].filter(Boolean).join(' · '))}</span>`
     : '';
   const m = abrirModal({ titulo: c.beneficiario, largo: true, corpo: `
-    <p style="margin:0 0 10px">${badge(...SITUACAO_CP[c.situacao])} ${seloAuto(c)} ${seloRepete(c, true)}${seloInter(c)}</p>
+    <p style="margin:0 0 10px">${badge(...SITUACAO_CP[c.situacao])} ${seloAuto(c)} ${seloPessoal(c)} ${seloRepete(c, true)}${seloInter(c)}</p>
     ${aberta && !it.situacao && !it.pode_enviar && it.motivo && ['boleto', 'pix'].includes(c.forma) ? `<p class="small muted" style="margin:0 0 10px">Enviar ao Inter: ${esc(it.motivo)}</p>` : ''}
     ${c.origem === 'salario' ? `<p class="small muted" style="margin:0 0 10px">Salário calculado pelo sistema a partir do bloco "Salário" no <a href="${rotaAuto}">${esc(telaAuto)}</a>:
       salário − adiantamentos − descontos. O valor muda sozinho quando um adiantamento ou desconto é lançado ou cancelado. Para mudar o salário ou lançar adiantamento e desconto, abra a pessoa em Usuários.</p>`

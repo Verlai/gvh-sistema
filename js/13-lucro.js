@@ -51,3 +51,52 @@ async function lucroPedidos(el, chips) {
     await ocupado(b, async () => { await api('lucro_parametros_salvar', formDados(e.target)); toast('Parâmetros salvos.'); recarregar(); });
   };
 }
+
+/* ---------- PRÓ-LABORE (D308–D316): saldo no Início e janela com os gastos, só para o Diretor ---------- */
+// o banco só manda estes números para o Diretor; toda saída em conta "pessoal" do plano abate sozinha
+const mesAnoPL = m => String(m || '').slice(5, 7) + '/' + String(m || '').slice(0, 4);
+function blocoProlabore(p) {
+  const valor = Number(p.valor), usado = Number(p.usado), saldo = Number(p.saldo), aberto = Number(p.aberto);
+  const cor = { zerado: '--vermelho', baixo: '--ambar' }[p.nivel] || '--verde';
+  const frase = saldo < 0 ? `Passou <b class="num">${brl(-saldo)}</b> do pró-labore` : `Pró-labore: restam <b class="num">${brl(saldo)}</b>`;
+  return `<button type="button" class="prolabore" onclick="modalProlabore()" title="Ver os gastos do mês">
+      <span class="prolabore-topo"><span style="color:var(${cor})">${frase}</span><span class="small muted">gasto ${brl(usado)} de ${brl(valor)} · ver gastos</span></span>
+      <span class="prolabore-barra"><span style="width:${Math.min(100, Math.max(0, Math.round(usado / valor * 100)))}%;background:var(${cor})"></span></span>
+      ${aberto > 0 ? `<span class="small" style="color:var(${aberto > saldo ? '--vermelho' : '--texto-2'})">Contas pessoais a pagar até o fim do mês: ${brl(aberto)}${aberto > saldo ? ' (mais que o saldo)' : ''}</span>` : ''}
+    </button>`;
+}
+
+async function modalProlabore(mes) {
+  let r; try { r = await api('prolabore', { mes: mes || '' }); } catch { return; }
+  const p = r.resumo, atual = r.mes === hoje().slice(0, 7);
+  const tabela = (itens, rotData, campo) => `<div class="tabela-wrap"><table><thead><tr><th>${rotData}</th><th>Quem</th><th>Conta</th><th class="dir">Valor</th></tr></thead><tbody>
+    ${itens.map(g => `<tr><td class="num">${data(g[campo])}</td><td>${esc(g.quem || '')}${g.origem === 'fora do extrato' ? ' <span class="small muted">(fora do extrato)</span>' : ''}</td>
+      <td class="small">${esc(g.conta)}</td><td class="dir num">${brl(g.valor)}</td></tr>`).join('')}</tbody></table></div>`;
+  const m = abrirModal({ titulo: `Pró-labore · ${mesAnoPL(r.mes)}`, largo: true, corpo: `
+    <label class="campo" style="max-width:200px">Mês<input type="month" id="pl-mes" max="${esc(hoje().slice(0, 7))}" value="${esc(r.mes)}"></label>
+    ${p ? `<div class="grade g3" style="margin-bottom:14px">
+      <div class="cartao-num"><span class="n num">${brl(p.valor)}</span><span class="muted small">Pró-labore do mês</span></div>
+      <div class="cartao-num"><span class="n num">${brl(p.usado)}</span><span class="muted small">Gasto</span></div>
+      <div class="cartao-num ${Number(p.saldo) < 0 ? 'alerta-num' : ''}"><span class="n num">${brl(p.saldo)}</span><span class="muted small">${Number(p.saldo) < 0 ? 'Passou do valor' : 'Saldo'}</span></div>
+    </div>` : '<div class="alerta" style="margin-bottom:12px">O pró-labore ainda não era controlado neste mês. Abaixo, só os gastos pessoais.</div>'}
+    ${r.gastos.length ? tabela(r.gastos, 'Pago em', 'data') : '<div class="vazio">Nenhum gasto pessoal neste mês.</div>'}
+    <div class="lista-exp" style="margin-top:12px">
+      ${r.abertas.length ? blocoExp('pl-abertas', `Contas pessoais a pagar · ${r.abertas.length}`, tabela(r.abertas, 'Vence', 'vencimento'), false) : ''}
+      ${atual ? blocoExp('pl-valor', 'Mudar o valor', `
+        <div class="linha-form" style="align-items:flex-end"><label class="campo" style="max-width:200px">Valor (R$)<input type="number" step="0.01" min="0.01" id="pl-valor" value="${esc(p?.valor ?? '')}"></label>
+          <button class="btn prim" id="pl-salvar" style="margin-bottom:6px;flex:0 0 auto">Salvar</button></div>
+        <p class="small muted" style="margin:0 0 8px">Vale deste mês em diante. Os meses anteriores não mudam.</p>
+        ${r.historico.map(h => `<div class="small muted">${dataHora(h.em)} · ${esc(h.usuario || 'valor inicial')} · desde ${esc(h.mes)}: ${brl(h.valor)}</div>`).join('')}`, false) : ''}
+      ${blocoExp('pl-como', 'Como funciona', `<p class="small muted" style="margin:0">Toda saída do Inter classificada em conta do plano com o selo "Pró-labore" abate o saldo sozinha. Conta pessoal marcada como paga fora do extrato também abate. Dinheiro devolvido volta para o saldo. O saldo recomeça todo mês: a sobra e o excesso não passam para o mês seguinte. Para marcar uma conta do plano como pessoal, abra Resultado e contas › Plano de contas.</p>`, false, 'leve')}
+    </div>`,
+    rodape: '<button class="btn" data-v>Fechar</button>' });
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  $('#pl-mes', m.el).onchange = e => { if (e.target.value) { m.fechar(); modalProlabore(e.target.value); } };
+  const salvar = $('#pl-salvar', m.el);
+  if (salvar) salvar.onclick = async e => {
+    const valor = $('#pl-valor', m.el).value;
+    if (!(Number(valor) > 0)) return toast('Informe um valor maior que zero.', true);
+    try { await ocupado(e.currentTarget, () => api('prolabore_salvar', { valor })); } catch { return; }
+    m.fechar(); toast('Pró-labore salvo.'); recarregar();
+  };
+}

@@ -59,6 +59,7 @@ function blocoFinanceiroInicio(pd, fin) {
         linInicio(`${lm.pct !== null ? String(lm.pct).replace('.', ',') + '% das vendas · ' : ''}${pedQtd(lm.pedidos_qtd)}`)
         + (Number(lm.sem_custo_qtd) ? `<span class="small lucro-amb" style="display:block;margin-top:4px">${esc(lm.sem_custo_qtd)} materiais sem custo</span>` : ''), 'abrirLucroPedidos()') : ''}
     </div>
+    ${pd.prolabore ? blocoProlabore(pd.prolabore) : ''}
     ${fin && fin.a_conferir ? `<a class="alerta" href="#/conciliacao" style="display:block;margin-top:12px;text-decoration:none;color:inherit"><b>Conciliação:</b> ${fin.a_conferir} ${fin.a_conferir > 1 ? 'pagamentos marcados como pagos aguardam' : 'pagamento marcado como pago aguarda'} conferência.</a>` : ''}`;
 }
 
