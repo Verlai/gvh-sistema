@@ -597,6 +597,7 @@ function linhaExpedicao(p) {
     const prox = p.forma === 'entrega' ? ['em_transporte', 'Saiu para entrega'] : ['aguardando_retirada', 'Avisar retirada'];
     if (podeStatus(prox[0])) bt.push(`<button class="btn prim peq" onclick="moverItensPedido('${ids(exped)}','${prox[0]}')">${prox[1]}${qt(exped, total)}</button>`);
   }
+  if (transp.length && podeStatus('expedicao')) bt.push(`<button class="btn peq" title="O material voltou e está pronto no balcão" onclick="moverItensPedido('${ids(transp)}','expedicao')">Voltou para o balcão${qt(transp, total)}</button>`);
   if (transp.length && podeStatus('entregue')) bt.push(`<button class="btn prim peq" onclick="moverItensPedido('${ids(transp)}','entregue')">Entregue${qt(transp, total)}</button>`);
   if (ret.length && podeStatus('entregue')) {
     if (p.fin.falta_pagamento) {

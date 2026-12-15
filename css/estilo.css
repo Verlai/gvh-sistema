@@ -555,3 +555,4 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .rt-bola{width:8px;height:8px;border-radius:50%;background:var(--texto-2);display:inline-block}
 .rt-bola.sit-chamando{background:#c9861a}.rt-bola.sit-chamada{background:#5b2d9e}.rt-bola.sit-concluida{background:#00a986}
 .rt-preco-chamar{margin-top:6px}
+.rt-feita{color:#007a61}
