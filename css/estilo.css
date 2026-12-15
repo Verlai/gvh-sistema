@@ -546,3 +546,12 @@ body.com-tarefas .barra-acao{margin-right:58px}
   body.menu-recolhido #app{grid-template-columns:1fr}
   body.menu-recolhido .lateral{display:none}
 }
+
+/* Módulo 5 A3b: chamar a Lalamove */
+.rt-chamar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.rt-chamada{display:grid;gap:3px;margin:6px 0 8px}
+.rt-saldo{margin-top:10px;padding-top:6px;border-top:1px solid var(--linha-2)}
+.rt-aba-chamada{display:inline-flex;align-items:center;gap:5px}
+.rt-bola{width:8px;height:8px;border-radius:50%;background:var(--texto-2);display:inline-block}
+.rt-bola.sit-chamando{background:#c9861a}.rt-bola.sit-chamada{background:#5b2d9e}.rt-bola.sit-concluida{background:#00a986}
+.rt-preco-chamar{margin-top:6px}
