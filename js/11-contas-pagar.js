@@ -37,9 +37,9 @@ const seloInter = c => {
 async function enviarAoInter(ids, btn, reenviar) {
   const cs = ids.map(id => S.cpContas[id]).filter(Boolean);
   if (!cs.length) return;
-  const total = cs.reduce((s, c) => s + Number(c.valor), 0);
+  const total = cs.reduce((s, c) => s + faltaCP(c), 0);
   const texto = reenviar
-    ? `Enviar de novo "${cs[0].beneficiario}" (${brl(cs[0].valor)})? O sistema cancela no Inter o pagamento que está lá, confere que foi cancelado e só então manda o novo.`
+    ? `Enviar de novo "${cs[0].beneficiario}" (${brl(faltaCP(cs[0]))})? O sistema cancela no Inter o pagamento que está lá, confere que foi cancelado e só então manda o novo.`
     : `Enviar ao Inter ${cs.length === 1 ? `"${cs[0].beneficiario}"` : cs.length + ' contas'} (${brl(total)})? Cada pagamento fica agendado para o vencimento (conta vencida: hoje) e só sai depois que o João Carlos aprovar no app do Inter.`;
   if (!await confirmar(texto, reenviar ? 'Enviar de novo' : 'Enviar ao Inter')) return false;
   try { await ocupado(btn, () => api('cp_inter_enviar', reenviar ? { id: ids[0], reenviar: true } : { ids })); } catch { return false; }
@@ -64,7 +64,7 @@ function ligarCaixinhasInter(el) {
   const barra = el.querySelector('#cp-inter-barra'); if (!barra) return;
   const marcadas = () => [...el.querySelectorAll('[data-cp-marca]:checked')].map(x => x.dataset.cpMarca);
   const desenhar = () => {
-    const ids = marcadas(), total = ids.reduce((s, id) => s + Number((S.cpContas[id] || {}).valor || 0), 0);
+    const ids = marcadas(), total = ids.reduce((s, id) => s + (S.cpContas[id] ? faltaCP(S.cpContas[id]) : 0), 0);
     barra.style.display = ids.length ? 'flex' : 'none';
     barra.querySelector('[data-txt]').textContent = `${ids.length} conta(s) marcada(s) · ${brl(total)}`;
   };
@@ -133,7 +133,7 @@ async function conferirBoletoDaConta(c, arquivo, senha) {
   if (r.ja_lancada) return `${doPdf} e já é de outra conta: ${r.ja_lancada.beneficiario}, que vence em ${data(r.ja_lancada.vencimento)}. Anexar nesta conta (vence em ${data(c.vencimento)}) mesmo assim?`;
   const outraLinha = c.linha_digitavel && soDigitos(c.linha_digitavel) !== lido.linha;
   const outraData = r.vencimento && r.vencimento !== c.vencimento;
-  const outroValor = r.valor && Math.abs(Number(r.valor) - Number(c.valor)) > 0.009 && c.situacao !== 'prevista';
+  const outroValor = r.valor && Math.abs(Number(r.valor) - Number(c.valor)) > 0.009 && Math.abs(Number(r.valor) - faltaCP(c)) > 0.009 && c.situacao !== 'prevista';
   if (outraLinha || outraData || outroValor)
     return `${doPdf}, mas a conta vence em ${data(c.vencimento)} (${brl(c.valor)})${outraLinha ? ' e tem outra linha digitável' : ''}. Pode ser o boleto de outro mês. Anexar mesmo assim?`;
   return '';
@@ -200,7 +200,7 @@ rota('contas-pagar', async (_p, el) => {
     const grupos = GRUPOS_CP.map(([k, n]) => {
       const cs = contas.filter(c => c.grupo === k);
       if (!cs.length) return '';
-      const soma = cs.reduce((s, c) => s + Number(c.valor), 0);
+      const soma = cs.reduce((s, c) => s + faltaCP(c), 0);
       const resumo = `<span style="display:inline-flex;justify-content:space-between;gap:12px;width:calc(100% - 28px);vertical-align:middle">
         <span>${esc(n)} <span class="small muted">· ${cs.length}</span></span><b class="num">${brl(soma)}</b></span>`;
       const topoGrupo = k === 'a_confirmar' ? `<p class="small muted" style="margin:0 0 8px">Chegaram por e-mail e ainda não contam nos totais.
@@ -220,7 +220,7 @@ rota('contas-pagar', async (_p, el) => {
           <td>${esc(c.beneficiario)}<div class="small muted">${esc([c.descricao, 'venc. ' + data(c.vencimento)].filter(Boolean).join(' · '))}</div></td>
           <td class="small">${c.conta_id ? esc(nomeConta(c.conta_id)) : '<span class="muted">sem conta</span>'}</td>
           <td class="dir num">${brl(pagas ? (c.valor_pago ?? c.valor) : c.valor)}
-            <div class="small muted">${pagas ? (c.pago_como === 'extrato' ? 'pelo extrato' : 'à mão') : esc(c.cancelado_motivo || '')}</div></td>
+            <div class="small muted">${pagas ? (c.quitada_menor ? `quitada · era ${brl(c.valor)}` : (c.pagamentos || []).length > 1 ? `${c.pagamentos.length} pagamentos` : c.pago_como === 'extrato' ? 'pelo extrato' : 'à mão') : esc(c.cancelado_motivo || '')}</div></td>
           <td class="dir"><button class="btn link peq" data-cp-ver="${esc(c.id)}">Ver</button></td></tr>`).join('')}</tbody></table></div>`);
   }
   el.innerHTML = `
@@ -230,7 +230,7 @@ rota('contas-pagar', async (_p, el) => {
         Quando o pagamento aparece no extrato do Inter com o mesmo código de barras, a conta vira <b>paga</b> sozinha e a saída já entra na conta do plano escolhida (não vai para "Classificar").
         Conta paga por Pix, transferência ou débito automático também vira paga sozinha quando o extrato traz uma saída para o <b>mesmo CPF/CNPJ</b> de quem recebe, com o <b>mesmo valor</b> e até 5 dias do vencimento (por isso vale preencher o CPF/CNPJ).
         Conta cujo valor ainda não se sabe (luz, água…) entra como <b>prevista</b>, com o valor aproximado; quando o valor certo chega, é só lançar: ele entra no lugar da prevista do mesmo beneficiário (até 20 dias de diferença no vencimento).
-        Em "Repetição": "Todo mês, sem fim" faz nascer a conta do mês seguinte ao pagar; "Parcelado" (ex.: parcela 3 de 10) faz nascer a próxima parcela até a última. Conta paga de outro jeito: use "Marcar como paga" e, se quiser, escolha a saída do extrato.
+        Em "Repetição": "Todo mês, sem fim" faz nascer a conta do mês seguinte ao pagar; "Parcelado" (ex.: parcela 3 de 10) faz nascer a próxima parcela até a última. Conta paga de outro jeito ou <b>aos poucos</b>: use "Marcar pagamento" e marque uma ou mais saídas do extrato. Enquanto a soma não chega ao valor, a conta fica em aberto só com o que falta.
         Nada é apagado: cancelar guarda o motivo.
         <b>Contas por e-mail:</b> marque o e-mail com o marcador "Contas a pagar" no Gmail da diretoria@. Às 7h dos dias úteis (ou em "Ler e-mails agora") o sistema lê o boleto, lança a conta (ou põe o boleto na conta que já existe) e guarda o PDF no Drive; a conta fica "A confirmar", fora dos totais, e chega uma tarefa para o João Carlos confirmar. Se o extrato mostrar o pagamento antes, ela se confirma sozinha.
         O arquivo da conta (boleto, nota) vai para o Drive compartilhado das contas a pagar, na pasta do mês do vencimento, com data, nome e valor no nome; trocar manda o antigo para a lixeira do Drive. Ao anexar, o sistema confere se o boleto é desta conta (data e valor). Boleto com senha: escreva a senha na conta; a próxima parcela já nasce com ela.<br>
@@ -241,7 +241,7 @@ rota('contas-pagar', async (_p, el) => {
         salário − adiantamentos − descontos. Adiantamento é uma conta própria, no dia em que o dinheiro sai; se for cancelado, o valor volta para o salário. Quem não é usuário entra como conta comum, repetida todo mês.<br>
         <b>Enviar ao Inter</b> (boleto pela linha digitável, Pix pela chave): marque as contas na lista e use "Enviar ao Inter", ou abra a conta. O pagamento fica agendado para o vencimento (vencida: hoje; boleto em fim de semana: dia útil seguinte) e só sai depois que o João Carlos aprovar no app do Inter.
         A situação ("aguardando aprovação", "agendado") se atualiza a cada 15 minutos. Se o Inter recusar ou o pagamento for cancelado ou expirar, a conta volta para "A pagar" e a Fátima recebe uma tarefa. A baixa continua vindo do extrato.
-        Enquanto a conta está no Inter, não dá para editar, cancelar ou marcar como paga. Boleto: "Cancelar no Inter" ou "Enviar de novo" (cancela o anterior antes). Pix: o Inter não deixa cancelar pela API; recuse no app.</p>`, false, 'leve')}
+        Enquanto a conta está no Inter, não dá para editar, cancelar ou marcar pagamento. Conta paga em parte: o Pix vai só com o que falta. Boleto: "Cancelar no Inter" ou "Enviar de novo" (cancela o anterior antes). Pix: o Inter não deixa cancelar pela API; recuse no app.</p>`, false, 'leve')}
     </div>`;
   $('#cp-nova').onclick = () => modalContaPagar();
   $('#cp-ler-email').onclick = e => lerEmailsContas(e.target);
@@ -283,12 +283,12 @@ function tabelaContasPagar(cs) {
       <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A confirmar', 'b-azul') : ''}${c.situacao === 'prevista' ? ' ' + badge('Prevista', 'b-cinza') : ''}${seloInter(c)}
         <div class="small muted">${esc([FORMAS_CP[c.forma] || '', c.descricao].filter(Boolean).join(' · '))}</div></td>
       <td class="small">${c.conta_id ? esc(nomeConta(c.conta_id)) : '<span class="muted">sem conta</span>'}</td>
-      <td class="dir num">${brl(c.valor)}${c.situacao === 'prevista' ? '<div class="small muted">previsto</div>' : ''}</td>
+      <td class="dir num">${brl(faltaCP(c))}${Number(c.pago_total) ? `<div class="small muted">falta · pago ${brl(c.pago_total)} de ${brl(c.valor)}</div>` : ''}${c.situacao === 'prevista' ? '<div class="small muted">previsto</div>' : ''}</td>
       <td class="dir" style="white-space:nowrap">
         ${c.linha_digitavel ? `<button class="btn link peq" data-cp-copiar="${esc(c.id)}" title="Copiar a linha digitável">Copiar linha</button>` : ''}
         ${c.forma === 'pix' && c.chave_pix ? `<button class="btn link peq" data-cp-chave="${esc(c.id)}" title="Copiar a chave Pix">Copiar chave</button>` : ''}
         ${linkBoleto(c) ? `<a class="btn link peq" href="${esc(linkBoleto(c))}" target="_blank" rel="noopener">Boleto</a>` : ''}
-        ${(eAutoCP(c) && c.situacao === 'prevista') || interVivo(c) ? '' : `<button class="btn link peq" data-cp-pagar="${esc(c.id)}">Paga</button>`}
+        ${(eAutoCP(c) && c.situacao === 'prevista') || interVivo(c) ? '' : `<button class="btn link peq" data-cp-pagar="${esc(c.id)}">Pagar</button>`}
         <button class="btn link peq" data-cp-ver="${esc(c.id)}">Ver</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -332,14 +332,15 @@ function verContaPagar(id) {
       ${linha('Observação', esc(c.observacao || ''))}
       ${linha('Competência', c.competencia ? `${esc(c.competencia.slice(5, 7) + '/' + c.competencia.slice(0, 4))} <span class="small muted">(no DRE entra neste mês)</span>` : '')}
       ${linha('No Inter', txtInter)}
-      ${linha('Paga em', c.pago_em ? `${esc(data(c.pago_em))} · ${brl(c.valor_pago)} · ${c.pago_como === 'extrato' ? 'pelo extrato' : 'à mão (fora do extrato)'}` : '')}
-      ${linha('No extrato', c.movimento ? `${esc(data(c.movimento.data))} · ${esc(c.movimento.descricao || '')} · ${brl(c.movimento.valor)}` : '')}
+      ${linha('Pago', Number(c.pago_total) ? `<b class="num">${brl(c.pago_total)}</b> de ${brl(c.valor)}${aberta ? ` · falta <b class="num">${brl(faltaCP(c))}</b>` : c.quitada_menor ? ' · dada por quitada' : ''}` : '')}
+      ${linha('Pagamentos', (c.pagamentos || []).map(p => `<div>${esc(data(p.data))} · <b class="num">${brl(p.valor)}</b> · <span class="small muted">${p.como === 'extrato' ? esc(p.descricao || 'pelo extrato') : 'fora do extrato'}</span>
+        ${aberta && vivo ? '' : `<button class="btn link peq" data-desf-um="${esc(p.id)}">Desfazer</button>`}</div>`).join(''))}
       ${linha('Cancelada', c.cancelado_em ? `${esc(dataHora(c.cancelado_em))} · ${esc(c.cancelado_motivo || '')}` : '')}
       ${linha('Lançada', `${esc(dataHora(c.criado_em))}${c.criado_por ? ' · ' + esc(c.criado_por) : ''}${c.origem === 'recorrencia' ? ' · gerada pela conta do mês anterior' : c.origem === 'email' ? ' · lida do e-mail' : auto ? ' · pelo sistema' : ''}`)}
     </tbody></table>`,
     rodape: `<button class="btn" data-v>Fechar</button>
       <button class="btn" data-ben>Quem recebe</button>
-      ${aberta && !auto && !vivo ? '<button class="btn" data-canc>Cancelar conta</button>' : ''}
+      ${aberta && !auto && !vivo && !Number(c.pago_total) ? '<button class="btn" data-canc>Cancelar conta</button>' : ''}
       ${aberta && !auto && !vivo && c.origem !== 'adiantamento' ? '<button class="btn" data-ed>Editar</button>' : ''}
       ${it.pode_liberar ? '<button class="btn" data-int-lib>Liberar</button>' : ''}
       ${it.pode_cancelar ? '<button class="btn" data-int-can>Cancelar no Inter</button>' : ''}
@@ -347,10 +348,12 @@ function verContaPagar(id) {
       ${it.pode_enviar ? '<button class="btn prim" data-int-env>Enviar ao Inter</button>' : ''}
       ${aceitaArquivoCP(c) && c.arquivo_drive_id ? '<button class="btn" data-arq-tirar>Tirar boleto</button>' : ''}
       ${aceitaArquivoCP(c) ? `<button class="btn" data-arq>${c.arquivo_drive_id ? 'Trocar boleto' : 'Anexar boleto'}</button>` : ''}
-      ${c.situacao === 'paga' ? '<button class="btn" data-desf>Desfazer a baixa</button>' : ''}
+      ${c.quitada_menor ? '<button class="btn prim" data-reabrir>Reabrir (falta pagar)</button>' : ''}
+      ${c.situacao === 'paga' && (c.pagamentos || []).length !== 1 ? '<button class="btn" data-desf>Desfazer todos os pagamentos</button>' : ''}
+      ${aberta && Number(c.pago_total) && c.origem !== 'adiantamento' ? '<button class="btn" data-quitar>Dar por quitada</button>' : ''}
       ${c.linha_digitavel && aberta ? '<button class="btn" data-cop>Copiar linha</button>' : ''}
       ${c.situacao === 'a_conferir' ? '<button class="btn prim" data-cfm>Confirmar (e-mail)</button>' : ''}
-      ${aberta && !vivo && !(auto && c.situacao === 'prevista') && c.situacao !== 'a_conferir' ? `<button class="btn ${it.pode_enviar ? '' : 'prim'}" data-pg>Marcar como paga</button>` : ''}` });
+      ${aberta && !vivo && !(auto && c.situacao === 'prevista') && c.situacao !== 'a_conferir' ? `<button class="btn ${it.pode_enviar ? '' : 'prim'}" data-pg>Marcar pagamento</button>` : ''}` });
   const q = s => m.el.querySelector(s);
   q('[data-v]').onclick = m.fechar;
   if (q('[data-int-env]')) q('[data-int-env]').onclick = async e => { if (await enviarAoInter([c.id], e.currentTarget)) m.fechar(); };
@@ -368,8 +371,25 @@ function verContaPagar(id) {
   if (q('[data-cfm]')) q('[data-cfm]').onclick = () => { m.fechar(); confirmarContasEmail(''); };
   if (q('[data-cop]')) q('[data-cop]').onclick = async () => { if (await copiarTexto(c.linha_digitavel)) toast('Linha digitável copiada.'); };
   if (q('[data-canc]')) q('[data-canc]').onclick = () => { m.fechar(); modalCancelarContaPagar(c); };
+  m.el.querySelectorAll('[data-desf-um]').forEach(b => b.onclick = async e => {
+    const btn = e.currentTarget;
+    if (!await confirmar('Desfazer este pagamento? O valor volta a faltar na conta e a saída do extrato (se houver) fica livre de novo.', 'Desfazer')) return;
+    try { await ocupado(btn, () => api('conta_pagar_baixar', { id: c.id, desfazer: true, pagamento_id: btn.dataset.desfUm })); } catch { return; }
+    m.fechar(); toast('Pagamento desfeito.'); recarregar();
+  });
+  if (q('[data-reabrir]')) q('[data-reabrir]').onclick = async e => {
+    try { await ocupado(e.currentTarget, () => api('conta_pagar_baixar', { id: c.id, reabrir: true })); } catch { return; }
+    m.fechar(); toast(`Conta reaberta em "Em aberto". Falta ${brl(Number(c.valor) - Number(c.pago_total))}.`); recarregar();
+  };
+  if (q('[data-quitar]')) q('[data-quitar]').onclick = async e => {
+    const btn = e.currentTarget;
+    const resto = ['comissao', 'designer'].includes(c.origem) ? 'A diferença vai para a próxima conta da pessoa.' : 'O que falta não será mais cobrado aqui.';
+    if (!await confirmar(`Dar por quitada com ${brl(c.pago_total)}? Faltam ${brl(faltaCP(c))}. ${resto}`, 'Dar por quitada')) return;
+    let r; try { r = await ocupado(btn, () => api('conta_pagar_baixar', { id: c.id, quitar: true })); } catch { return; }
+    m.fechar(); toast(textoPagamentoCP(r.conta)); recarregar();
+  };
   if (q('[data-desf]')) q('[data-desf]').onclick = async e => {
-    if (!await confirmar('Desfazer a baixa? A conta volta para "a pagar" e a saída do extrato (se houver) fica livre de novo.', 'Desfazer')) return;
+    if (!await confirmar('Desfazer todos os pagamentos? A conta volta para "a pagar" e as saídas do extrato ficam livres de novo.', 'Desfazer')) return;
     try { await ocupado(e.currentTarget, () => api('conta_pagar_baixar', { id: c.id, desfazer: true })); } catch { return; }
     m.fechar(); toast('Baixa desfeita.'); recarregar();
   };
@@ -629,41 +649,73 @@ function escolherContaParecida(lista) {
   });
 }
 
-// marcar como paga: escolhendo a saída do extrato (sugestões pelo valor e data) ou "paga fora do Inter"
+// pagamentos de uma conta: uma ou várias saídas do extrato e/ou "pago fora do Inter" (D299–D303).
+// A soma que não chega ao valor deixa a conta em aberto com o que falta, a não ser que a pessoa dê por quitada.
 async function modalBaixarContaPagar(c) {
   if (!c) return;
-  const m = abrirModal({ titulo: 'Marcar como paga · ' + c.beneficiario, largo: true, corpo: `
-    <p class="small" style="margin:0 0 10px">${brl(c.valor)} · vence ${data(c.vencimento)}</p>
-    <label class="campo">Saída do extrato do Inter<input type="search" id="cpb-busca" placeholder="Buscar pelo nome (sem busca: mesmo valor, perto do vencimento)"></label>
+  const falta = faltaCP(c), cent = v => Math.round(Number(v || 0) * 100);
+  const m = abrirModal({ titulo: 'Marcar pagamento · ' + c.beneficiario, largo: true, corpo: `
+    <p class="small" style="margin:0 0 10px">${Number(c.pago_total) ? `Pago ${brl(c.pago_total)} de ${brl(c.valor)} · falta <b>${brl(falta)}</b>` : brl(c.valor)} · vence ${data(c.vencimento)}.
+      Se a conta foi paga aos poucos, marque todas as saídas dela.</p>
+    <label class="campo">Saídas do extrato do Inter<input type="search" id="cpb-busca" placeholder="Buscar pelo nome (sem busca: mesma pessoa ou valor parecido)"></label>
     <div id="cpb-lista" class="small muted">Procurando no extrato…</div>
-    <label class="check" style="margin-top:10px"><input type="radio" name="cpb" value="" id="cpb-fora"> Paga fora do extrato do Inter (outro banco, dinheiro)</label>
+    <label class="check" style="margin-top:10px"><input type="checkbox" id="cpb-fora"> Pagamento fora do extrato do Inter (outro banco, dinheiro)</label>
     <div class="linha-form hidden" id="cpb-fora-c">
       <label class="campo" style="max-width:200px">Pago em *<input type="date" id="cpb-data" value="${esc(hoje())}" max="${esc(hoje())}"></label>
-      <label class="campo" style="max-width:180px">Valor pago (R$)<input type="number" step="0.01" min="0.01" id="cpb-valor" value="${esc(c.valor)}"></label>
-    </div>`,
+      <label class="campo" style="max-width:180px">Valor pago (R$) *<input type="number" step="0.01" min="0.01" id="cpb-valor"></label>
+    </div>
+    <p id="cpb-soma" style="margin:12px 0 0"></p>
+    ${c.origem === 'adiantamento' ? '' : `<label class="check hidden" id="cpb-quitar-c" style="white-space:normal"><input type="checkbox" id="cpb-quitar"> Dar por quitada com esse valor (não vou pagar o que falta)</label>`}`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Confirmar</button>` });
   const q = s => m.el.querySelector(s);
   q('[data-v]').onclick = m.fechar;
-  const lista = q('#cpb-lista'), foraC = q('#cpb-fora-c');
-  const marcar = () => foraC.classList.toggle('hidden', !q('#cpb-fora').checked);
+  const lista = q('#cpb-lista'), marcadas = new Map();
+  const somaMarcadas = () => [...marcadas.values()].reduce((s, x) => s + cent(x.valor), 0);
+  const soma = () => somaMarcadas() + (q('#cpb-fora').checked ? cent(q('#cpb-valor').value) : 0);
+  const atualizar = () => {
+    q('#cpb-fora-c').classList.toggle('hidden', !q('#cpb-fora').checked);
+    const s = soma(), resta = cent(falta) - s;
+    q('#cpb-soma').innerHTML = !s ? '' : `Marcado: <b class="num">${brl(s / 100)}</b> · ${resta > 0 ? `ainda falta <b class="num">${brl(resta / 100)}</b>` : resta < 0 ? `<b class="num">${brl(-resta / 100)}</b> a mais que o valor da conta` : '<b>fecha a conta</b>'}`;
+    const qc = q('#cpb-quitar-c'); if (qc) { const mostra = s > 0 && resta > 0; qc.classList.toggle('hidden', !mostra); if (!mostra) q('#cpb-quitar').checked = false; }
+  };
   const carregar = async busca => {
     let r; try { r = await api('conta_pagar_saidas', { id: c.id, busca }, true, true); } catch (e) { lista.textContent = e.message; return; }
-    lista.innerHTML = r.saidas.length ? r.saidas.map(s => `<label class="check" style="display:flex;white-space:normal;margin:4px 0">
-        <input type="radio" name="cpb" value="${esc(s.id)}"> ${esc(data(s.data))} · ${esc(s.descricao || s.tipo || '')} · <b class="num">${brl(s.valor)}</b></label>`).join('')
-      : `<span class="muted">${busca ? 'Nada com esse nome perto do vencimento.' : 'Nenhuma saída com valor parecido perto do vencimento. Busque pelo nome.'}</span>`;
-    m.el.querySelectorAll('input[name="cpb"]').forEach(x => x.onchange = marcar);
+    const saidas = [...marcadas.values(), ...r.saidas.filter(s => !marcadas.has(s.id))];   // a já marcada continua na lista ao buscar outra
+    lista.innerHTML = saidas.length ? saidas.map(s => `<label class="check" style="display:flex;white-space:normal;margin:4px 0">
+        <input type="checkbox" data-saida="${esc(s.id)}" ${marcadas.has(s.id) ? 'checked' : ''}> ${esc(data(s.data))} · ${esc(s.descricao || s.tipo || '')} · <b class="num">${brl(s.valor)}</b></label>`).join('')
+      : `<span class="muted">${busca ? 'Nada com esse nome perto do vencimento.' : 'Nenhuma saída para esta pessoa nem com valor parecido. Busque pelo nome.'}</span>`;
+    lista.querySelectorAll('[data-saida]').forEach(x => x.onchange = () => {
+      if (x.checked) marcadas.set(x.dataset.saida, saidas.find(s => s.id === x.dataset.saida)); else marcadas.delete(x.dataset.saida);
+      atualizar();
+    });
   };
   let t; q('#cpb-busca').oninput = e => { clearTimeout(t); t = setTimeout(() => carregar(e.target.value.trim()), 400); };
-  q('#cpb-fora').onchange = marcar;
+  q('#cpb-fora').onchange = () => {
+    if (q('#cpb-fora').checked && !q('#cpb-valor').value) { const r = cent(falta) - somaMarcadas(); if (r > 0) q('#cpb-valor').value = (r / 100).toFixed(2); }
+    atualizar();
+  };
+  q('#cpb-valor').oninput = atualizar;
   carregar('');
   q('[data-s]').onclick = async e => {
-    const sel = m.el.querySelector('input[name="cpb"]:checked');
-    if (!sel) return toast('Escolha a saída do extrato ou "Paga fora do extrato".', true);
-    const d = sel.value ? { id: c.id, movimento_id: sel.value } : { id: c.id, pago_em: q('#cpb-data').value, valor_pago: q('#cpb-valor').value };
-    if (!sel.value && !d.pago_em) return toast('Informe a data do pagamento.', true);
-    try { await ocupado(e.currentTarget, () => api('conta_pagar_baixar', d)); } catch { return; }
-    m.fechar(); toast(c.parcelas ? (c.parcela < c.parcelas ? `Parcela ${c.parcela}/${c.parcelas} paga. A ${c.parcela + 1}/${c.parcelas} já está no mês seguinte.` : 'Última parcela paga.') : c.recorrente ? 'Conta paga. A do mês seguinte já está prevista.' : 'Conta paga.'); recarregar();
+    const btn = e.currentTarget, fora = q('#cpb-fora').checked, s = soma();
+    if (!marcadas.size && !fora) return toast('Marque as saídas do extrato ou "Pagamento fora do extrato".', true);
+    if (fora && !q('#cpb-data').value) return toast('Informe a data do pagamento.', true);
+    if (fora && !(Number(q('#cpb-valor').value) > 0)) return toast('Informe o valor pago.', true);
+    const d = { id: c.id, movimento_ids: [...marcadas.keys()], quitar: !!(q('#cpb-quitar') || {}).checked };
+    if (fora) { d.pago_em = q('#cpb-data').value; d.valor_pago = q('#cpb-valor').value; }
+    if (s > cent(falta)) {
+      if (!await confirmar(`Os pagamentos passam ${brl((s - cent(falta)) / 100)} do valor da conta. Pode ser juros ou multa. Confirmar mesmo assim?`, 'Confirmar')) return;
+      d.confirma_maior = true;
+    }
+    let r; try { r = await ocupado(btn, () => api('conta_pagar_baixar', d)); } catch { return; }
+    m.fechar(); toast(textoPagamentoCP(r.conta)); recarregar();
   };
+}
+const faltaCP = c => Number(c.falta ?? c.valor);
+function textoPagamentoCP(c) {
+  if (c.situacao !== 'paga') return `Pagamento registrado. Ainda falta ${brl(faltaCP(c))}.`;
+  if (c.parcelas) return c.parcela < c.parcelas ? `Parcela ${c.parcela}/${c.parcelas} paga. A ${c.parcela + 1}/${c.parcelas} já está no mês seguinte.` : 'Última parcela paga.';
+  return c.recorrente ? 'Conta paga. A do mês seguinte já está prevista.' : 'Conta paga.';
 }
 
 function modalCancelarContaPagar(c) {

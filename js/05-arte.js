@@ -783,7 +783,7 @@ function situacaoPagArte(s) {
   if (c.situacao === 'paga') return `${badge('Pago em ' + data(c.pago_em), 'b-verde')}${fin ? ` <button class="btn link peq" data-desf-arte="${esc(c.id)}">Desfazer</button>` : ''}`;
   if (c.situacao === 'prevista') return badge('Semana em andamento · paga em ' + data(c.vencimento), 'b-cinza');
   if (c.situacao === 'cancelada') return '';
-  return `${badge('A pagar em ' + data(c.vencimento), 'b-ambar')}${fin ? ` <button class="btn prim peq" data-pag-arte="${esc(c.id)}">Marcar como pago</button>` : ''}`;
+  return `${badge('A pagar em ' + data(c.vencimento), 'b-ambar')}${Number(c.pago_total) ? ` <span class="small muted">pago ${brl(c.pago_total)} de ${brl(c.valor)}</span>` : ''}${fin ? ` <button class="btn prim peq" data-pag-arte="${esc(c.id)}">Marcar como pago</button>` : ''}`;
 }
 async function marcarPagArte(s, desfazer) {
   if (!s || !s.conta) return;
@@ -794,7 +794,7 @@ async function marcarPagArte(s, desfazer) {
     toast('Pagamento desfeito.'); return recarregar();
   }
   const m = abrirModal({ titulo: 'Marcar como pago · ' + s.designer_nome, corpo: `
-    <p class="small" style="margin:0 0 10px">Semana de ${esc(data(s.semana))} · <b class="num">${brl(c.valor)}</b>. Fica paga também em Contas a pagar.
+    <p class="small" style="margin:0 0 10px">Semana de ${esc(data(s.semana))} · <b class="num">${brl(Number(c.valor) - Number(c.pago_total || 0))}</b>${Number(c.pago_total) ? ' (o que falta)' : ''}. Fica paga também em Contas a pagar.
       Se o pagamento foi por Pix do Inter, ele vira pago sozinho quando aparece no extrato (com o CPF/CNPJ do designer em "Quem recebe").</p>
     <label class="campo" style="max-width:200px">Pago em *<input type="date" id="pga-data" value="${esc(hoje())}" max="${esc(hoje())}"></label>`,
     rodape: `<button class="btn" data-v>Voltar</button><button class="btn prim" data-s>Confirmar</button>` });
