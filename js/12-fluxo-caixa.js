@@ -12,7 +12,7 @@ function linhaItemFluxo(i, comData) {
   const lado = i.lado || 'entrada';
   return `<tr>${comData ? `<td class="num">${i.data ? data(i.data) : '—'}</td>` : ''}
     <td>${desc} ${seloFluxo(i.selo)}</td>
-    <td class="dir">${valorFluxo(i.valor, lado)}</td></tr>`;
+    <td class="dir">${i.valor === null ? '<span class="small muted">valor só para o Diretor</span>' : valorFluxo(i.valor, lado)}</td></tr>`;
 }
 
 async function fluxoCaixa(el, chips) {
@@ -51,7 +51,7 @@ async function fluxoCaixa(el, chips) {
         <div class="cartao-num"><span class="n num">${brl(t.saidas)}</span><span class="muted small">Sai em ${esc(r.dias_qtd)} dias</span></div>
         <div class="cartao-num"><span class="n num">${valorRes(t.saldo_final)}</span><span class="muted small">Saldo em ${esc(data(r.ate).slice(0, 5))}${negativo ? ` · menor ${valorRes(t.menor_saldo)} em ${esc(data(t.menor_dia).slice(0, 5))}` : ''}</span></div>
       </div>
-      ${Number(fo.qtd) ? `<div class="alerta" style="margin-bottom:12px">${esc(fo.qtd)} fornecedor(es) de Pix na hora com saldo devedor: <b>${brl(fo.valor)}</b> (fora do fluxo). ${fo.lista.map(x => esc(x.nome) + ' ' + brl(x.devendo)).join(' · ')}${fo.previa ? ' <span class="small muted">(conta corrente em prévia)</span>' : ''}</div>` : ''}
+      ${fo.previa ? '<div class="alerta" style="margin-bottom:12px">A dívida com os fornecedores é uma prévia: falta escolher a data de início e lançar o saldo inicial de cada um na aba Fornecedores.</div>' : ''}
       <div class="lista-exp" style="margin-bottom:12px">
         ${bloco('fc-atrasado', 'Atrasado (fora do saldo)', r.atrasado || {}, 'Parcelas e contas a receber vencidas e não pagas. Não entram no saldo; ficam aqui até serem pagas.')}
         ${bloco('fc-semdata', 'Sem data (fora do saldo)', r.sem_data || {}, 'Parcelas sem vencimento (ex.: "a combinar"). Não entram no saldo.')}
@@ -60,7 +60,7 @@ async function fluxoCaixa(el, chips) {
       <div class="lista-exp">${semanas}</div>
       <h3 style="margin:18px 0 8px">Contas a receber avulsas</h3>
       ${blocoContasReceber(cr)}
-      ${blocoExp('fc-como', 'Como funciona', `<p class="small muted" style="margin:0">O fluxo começa no <b>saldo do Inter</b> (lido junto com o extrato) e soma, dia a dia, o que vai entrar e sair nos próximos ${esc(r.dias_qtd)} dias. <b>Entra:</b> as parcelas em aberto dos pedidos e os boletos, no vencimento; o cartão, no dia do repasse da Cielo (já sem a taxa prevista); as contas a receber avulsas. <b>Sai:</b> as contas a pagar em aberto, previstas e "A confirmar", no vencimento; a conta vencida e não paga entra hoje. <b>Projeção:</b> as contas "todo mês" e as parcelas que faltam, com o último valor; o salário pela ficha; a comissão e o designer dos próximos períodos pela média dos últimos 3 pagos. Vendas que ainda não aconteceram <b>não entram</b>, por isso o saldo costuma ficar negativo: isso é normal. Parcela atrasada ou sem data fica nos blocos de cima, fora do saldo. O que se deve aos fornecedores de Pix na hora aparece só no aviso.</p>`, false, 'leve')}
+      ${blocoExp('fc-como', 'Como funciona', `<p class="small muted" style="margin:0">O fluxo começa no <b>saldo do Inter</b> (lido junto com o extrato) e soma, dia a dia, o que vai entrar e sair nos próximos ${esc(r.dias_qtd)} dias. <b>Entra:</b> as parcelas em aberto dos pedidos e os boletos, no vencimento; o cartão, no dia do repasse da Cielo (já sem a taxa prevista); as contas a receber avulsas. <b>Sai:</b> as contas a pagar em aberto, previstas e "A confirmar", no vencimento; a conta vencida e não paga entra hoje; o que se deve aos fornecedores e o custo dos itens vendidos que ainda não foram para produção também entram hoje; o pró-labore entra no fim do mês, e as contas pessoais já estão dentro dele. <b>DAS projetado:</b> % das vendas recebidas no mês anterior, no dia 20, até o DAS real ser lançado na conta 57. <b>Projeção:</b> as contas "todo mês" e as parcelas que faltam, com o último valor; o salário pela ficha; a comissão e o designer dos próximos períodos pela média dos últimos 3 pagos. Vendas que ainda não aconteceram <b>não entram</b>, por isso o saldo costuma ficar negativo: isso é normal. Parcela atrasada ou sem data fica nos blocos de cima, fora do saldo.</p>`, false, 'leve')}
     </div>`;
   ligarContasReceber(el, cr);
 }
@@ -192,4 +192,47 @@ async function modalOutrasContasReceber() {
     try { await api('conta_receber_baixar', { id: b.dataset.des, desfazer: true }); } catch { return; }
     m.fechar(); toast('Recebimento desfeito.'); recarregar();
   });
+}
+
+/* ---------- COBERTURA DO MÊS no Início (D305–D307), só para o Diretor ----------
+   cobertura = saldo do Inter + a receber até o fim do mês − a pagar do mês. Negativa: quanto falta. Positiva: lucro do mês.
+   O banco calcula (fn_cobertura_mes, a mesma lista do Fluxo de caixa); aqui só mostra. */
+function blocoCobertura(c) {
+  const saldo = Number(c.saldo), receber = Number(c.receber), pagar = Number(c.pagar), cob = Number(c.cobertura), p = c.partes || {}, sc = c.sem_custo || {};
+  const falta = cob < 0, cor = !falta ? '--verde' : -cob <= pagar * 0.2 ? '--ambar' : '--vermelho';
+  const total = Math.max(pagar, saldo + receber, 1), larg = v => Math.max(0, Math.min(100, v / total * 100)).toFixed(1) + '%';
+  const pedaco = (v, classe, rot) => v > 0 ? `<span class="${classe}" style="width:${larg(v)}" title="${esc(rot)}: ${esc(brl(v))}"></span>` : '';
+  const doInter = Math.max(0, Math.min(saldo, pagar)), deReceber = Math.max(0, Math.min(receber, pagar - doInter));
+  const livre = Number(c.no_inter);
+  const leg = (classe, rot, v) => !(v > 0) ? '' : `<span class="small"><i class="${classe}"></i>${rot} <b class="num">${brl(v)}</b></span>`;
+  const linha = (rot, v, sinal) => `<tr><td>${rot}</td><td class="dir num" style="white-space:nowrap">${sinal} ${brl(v)}</td></tr>`;
+  const parte = (rot, v) => Number(v) ? `<tr><td class="small muted" style="padding-left:24px">${rot}</td><td class="dir num small muted">${brl(v)}</td></tr>` : '';
+  const avisos = [
+    c.sem_saldo && 'O saldo do Inter ainda não foi lido: a conta começa em R$ 0,00.',
+    Number(sc.qtd) && `${esc(sc.qtd)} ${Number(sc.qtd) === 1 ? 'material sem custo' : 'materiais sem custo'} (${brl(sc.venda)} de venda): o "a pagar" está menor que o real.`,
+    c.fornecedor_previa && 'A dívida com os fornecedores é uma prévia, até lançar o saldo inicial de cada um.',
+    Number(c.atrasado) && `${brl(c.atrasado)} de parcelas atrasadas fora da conta.`,
+    Number(c.sem_data) && `${brl(c.sem_data)} de parcelas sem data fora da conta.`].filter(Boolean);
+  return `<div class="cobertura">
+    <div class="cobertura-topo"><span><span class="n num" style="color:var(${cor})">${brl(Math.abs(cob))}</span>
+        <span class="small muted">${falta ? 'Falta para cobrir as contas do mês' : `Lucro do mês · já no Inter <b class="num">${brl(livre)}</b>`}</span></span>
+      <span class="cobertura-inter"><span class="small muted">Saldo no Inter</span> <b class="num">${brl(saldo)}</b>
+        <span class="small" style="display:block;color:var(${livre > 0 ? '--verde' : '--ambar'})">${saldo <= 0 ? 'sem saldo' : livre > 0 ? `${brl(saldo - livre)} comprometido` : 'todo comprometido com as contas do mês'}</span></span></div>
+    <div class="cobertura-barra">${pedaco(doInter, 'cb-inter', 'Saldo comprometido')}${pedaco(deReceber, 'cb-receber', 'A receber comprometido')}${falta ? pedaco(-cob, 'cb-falta', 'Falta') : pedaco(cob, 'cb-lucro', 'Lucro do mês')}</div>
+    <div class="cobertura-leg">${leg('cb-inter', 'Inter', doInter)}${leg('cb-receber', 'A receber', deReceber)}${falta ? leg('cb-falta', 'Falta', -cob) : leg('cb-lucro', 'Lucro', cob)}</div>
+    ${blocoExp('cob-conta', `Ver a conta${avisos.length ? ` · ${avisos.length} ${avisos.length === 1 ? 'aviso' : 'avisos'}` : ''}`, `
+      <table><tbody>
+        ${linha(`Saldo no Inter${c.saldo_em ? ` <span class="small muted">(lido em ${esc(dataHora(c.saldo_em))})</span>` : ''}`, saldo, '')}
+        ${linha('A receber até o fim do mês', receber, '+')}
+        ${linha('A pagar no mês', pagar, '−')}
+        ${parte('Contas a pagar (com as vencidas e as previstas)', p.contas)}
+        ${parte('Pró-labore que falta', p.prolabore)}
+        ${parte(`DAS projetado (${esc(String(c.das_pct).replace('.', ','))}% das vendas recebidas no mês anterior)`, p.das)}
+        ${parte('Dívida com fornecedores', p.fornecedor)}
+        ${parte('Custo dos itens que ainda não foram para produção', p.item_custo)}
+        <tr><td><b>${falta ? 'Falta cobrir' : 'Lucro do mês'}</b></td><td class="dir num" style="color:var(${cor})"><b>${brl(Math.abs(cob))}</b></td></tr>
+      </tbody></table>
+      ${avisos.map(a => `<p class="small" style="margin:6px 0 0;color:var(--ambar)">${a}</p>`).join('')}
+      <p class="small muted" style="margin:8px 0 0">Na virada do mês a conta recomeça com as contas do mês novo. O que sobrou no Inter já cobre parte delas. <a href="#/resultado" onclick="abrirFluxoCaixa()">Ver dia a dia no Fluxo de caixa</a></p>`, false, 'leve')}
+  </div>`;
 }

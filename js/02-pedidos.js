@@ -44,20 +44,19 @@ function blocoVendasInicio(pv, avisos) {
     ${avisos}`;
 }
 
-// Bloco Financeiro (D222): recebido, a receber, a pagar e, para o Diretor, o lucro estimado (D228)
+// Bloco Financeiro (D222, D305): recebido, a receber e a pagar do mês; para o Diretor, a cobertura do mês e o pró-labore
 function blocoFinanceiroInicio(pd, fin) {
-  const rc = pd.recebido, ar = pd.a_receber, ap = pd.a_pagar, lm = pd.lucro_mes;
+  const rc = pd.recebido, ar = pd.a_receber, ap = pd.a_pagar;
   return `${cabInicio('Financeiro')}
-    <div class="grade ${lm ? 'g4' : 'g3'}">
+    ${pd.cobertura ? blocoCobertura(pd.cobertura) : ''}
+    <div class="grade g3">
       ${cartaoInicio('#/conciliacao', brl(rc.mes), 'Recebido no mês', linInicio(`Hoje: ${brl(rc.hoje)}`))}
       ${cartaoInicio('#/resultado', brl(ar.ate_fim_mes), 'A receber até o fim do mês',
         linInicio(`Hoje: ${brl(ar.hoje)} · próximos 7 dias: ${brl(ar.sete_dias)}`) + (Number(ar.atrasado_qtd) ? vermInicio(`Atrasado: ${brl(ar.atrasado)} (${esc(ar.atrasado_qtd)})`) : ''), 'abrirFluxoCaixa()')}
       ${cartaoInicio('#/contas-pagar', brl(ap.ate_fim_mes), 'A pagar até o fim do mês',
         linInicio(`Hoje: ${brl(ap.hoje)} · próximos 7 dias: ${brl(ap.sete_dias)}`) + (Number(ap.vencido_qtd) ? vermInicio(`Vencido: ${brl(ap.vencido)} (${esc(ap.vencido_qtd)})`) : '')
-        + (Number(ap.a_confirmar_qtd) ? linInicio(`${esc(ap.a_confirmar_qtd)} a confirmar`) : ''))}
-      ${lm ? cartaoInicio('#/resultado', `<span class="${Number(lm.lucro) < 0 ? 'lucro-menos' : 'lucro-mais'}">${brl(lm.lucro)}</span>`, 'Lucro estimado do mês',
-        linInicio(`${lm.pct !== null ? String(lm.pct).replace('.', ',') + '% das vendas · ' : ''}${pedQtd(lm.pedidos_qtd)}`)
-        + (Number(lm.sem_custo_qtd) ? `<span class="small lucro-amb" style="display:block;margin-top:4px">${esc(lm.sem_custo_qtd)} materiais sem custo</span>` : ''), 'abrirLucroPedidos()') : ''}
+        + (Number(ap.a_confirmar_qtd) ? linInicio(`${esc(ap.a_confirmar_qtd)} a confirmar`) : '')
+        + linInicio('Com DAS projetado, pró-labore e fornecedores'))}
     </div>
     ${pd.prolabore ? blocoProlabore(pd.prolabore) : ''}
     ${fin && fin.a_conferir ? `<a class="alerta" href="#/conciliacao" style="display:block;margin-top:12px;text-decoration:none;color:inherit"><b>Conciliação:</b> ${fin.a_conferir} ${fin.a_conferir > 1 ? 'pagamentos marcados como pagos aguardam' : 'pagamento marcado como pago aguarda'} conferência.</a>` : ''}`;
@@ -81,7 +80,6 @@ function blocoLogisticaInicio(r, avisosVenda, alertaLink, primeiro) {
       <div class="cartao-num ${r.parados_3_dias ? 'alerta-num' : ''}"><span class="n num">${r.parados_3_dias}</span><span class="muted small">Pedidos parados há 3 dias ou mais</span></div>
     </div>`;
 }
-function abrirLucroPedidos() { S.cache.filtroRes = { ...(S.cache.filtroRes || { mes: hoje().slice(0, 7), modo: 'caixa' }), aba: 'lucro' }; }
 function abrirFluxoCaixa() { S.cache.filtroRes = { ...(S.cache.filtroRes || { mes: hoje().slice(0, 7), modo: 'caixa' }), aba: 'fluxo' }; }
 function irPedidos(etapa) { zerarLista('pedidos'); S.cache.filtroPedidos = { ...(S.cache.filtroPedidos || {}), etapa }; const v = VISTAS.get('pedidos'); if (v) v.sujo = true; location.hash = '#/pedidos'; }
 

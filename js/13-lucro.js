@@ -32,7 +32,7 @@ async function lucroPedidos(el, chips) {
       <div class="lista-exp">${pedidos || '<div class="vazio">Nenhum pedido criado neste mês.</div>'}</div>
       ${rodapeLista('lucro', r.pedidos.length, r.total, 'pedido(s), do menor lucro para o maior')}
       <div style="margin-top:16px">${blocoExp('lucro-par', 'Parâmetros do lucro', `
-        <p class="small muted" style="margin:0 0 10px">Valem <b>só para este lucro estimado</b>: nenhum outro relatório muda (o Resultado do mês continua com o DAS pago). Trocar um valor muda o lucro de todos os pedidos, inclusive os antigos.</p>
+        <p class="small muted" style="margin:0 0 10px">O DAS vale para este lucro estimado e para o <b>DAS projetado</b> da cobertura e do Fluxo de caixa; o Resultado do mês continua com o DAS pago. Trocar um valor muda o lucro de todos os pedidos, inclusive os antigos.</p>
         <form id="lucro-par-form" class="linha-form" style="align-items:flex-end">
           <label class="campo" style="max-width:200px">DAS estimado (%)<input type="text" inputmode="decimal" name="das_pct" value="${esc(String(par.das_pct ?? '').replace('.', ','))}"></label>
           <label class="campo" style="max-width:200px">Lucro mínimo (%)<input type="text" inputmode="decimal" name="minimo_pct" value="${esc(String(par.minimo_pct ?? '').replace('.', ','))}"></label>
