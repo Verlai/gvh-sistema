@@ -1,32 +1,43 @@
-/* ---------- VENDAS POR MÊS (Ajustes das telas Parte 3): só o Diretor ---------- */
+/* ---------- VENDAS POR MÊS (D237, D322): gráfico de colunas; só o Diretor ---------- */
 // O banco calcula tudo (api_vendas_mensal, regra da D213) e só responde ao Diretor; aqui só mostra.
 const MESES_VENDAS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const nomeMesVendas = d => { const [a, m] = String(d || '').slice(0, 7).split('-'); return `${MESES_VENDAS[Number(m) - 1] || '?'} de ${a}`; };
-const varVendas = v => v === null || v === undefined ? '<span class="muted">—</span>'
-  : `<span class="${Number(v) < 0 ? 'lucro-menos' : 'lucro-mais'}">${Number(v) > 0 ? '+' : ''}${String(v).replace('.', ',')}%</span>`;
+const mesCurtoVendas = d => MESES_VENDAS[Number(String(d).slice(5, 7)) - 1].slice(0, 3);
+// "8% a mais que em novembro"; sem base de comparação, nada
+const compararVendas = (pct, com) => pct === null || pct === undefined ? '' : Number(pct) === 0 ? `Igual a ${com}`
+  : `<b class="${Number(pct) < 0 ? 'lucro-menos' : 'lucro-mais'}">${String(Math.abs(Number(pct))).replace('.', ',')}% a ${Number(pct) < 0 ? 'menos' : 'mais'}</b> que ${com}`;
 
 rota('vendas', async (_p, el) => {
   definirTopoEm(el, 'Vendas por mês', `<button class="btn" onclick="recarregar()">Atualizar</button>`);
   if (!ehDiretor()) { el.innerHTML = '<div class="vazio painel">Só o Diretor vê esta tela.</div>'; return; }
   const r = await api('vendas_mensal');
-  const linhas = r.meses.map(m => {
-    const a = m.atual, b = m.anterior, y = m.ano_passado;
-    const ate = m.parcial ? ` <span class="small muted">(até ${esc(data(m.ate).slice(0, 5))})</span>` : '';
-    return `<tr>
-      <td><b>${esc(nomeMesVendas(m.mes))}</b>${ate}</td>
-      <td class="dir num">${brl(a.vendido)}</td>
-      <td class="dir num">${esc(a.pedidos)}</td>
-      <td class="dir num">${brl(a.ticket)}<div class="small">${varVendas(m.var_ticket_pct)}</div></td>
-      <td class="dir">${varVendas(m.var_anterior_pct)}<div class="small muted num">${brl(b.vendido)}</div></td>
-      <td class="dir">${varVendas(m.var_ano_pct)}<div class="small muted num">${brl(y.vendido)}</div></td>
-    </tr>`;
-  }).join('');
-  el.innerHTML = `
-    <div class="painel">
-      <p class="small muted" style="margin:0 0 12px">Pedidos criados em cada mês, pelo valor total; cancelados e excluídos ficam de fora. No mês atual, as comparações vão até o mesmo dia.</p>
-      <div class="tabela-wrap"><table>
-        <thead><tr><th>Mês</th><th class="dir">Vendido</th><th class="dir">Pedidos</th><th class="dir">Ticket médio<div class="small muted">vs. mês anterior</div></th>
-          <th class="dir">vs. mês anterior</th><th class="dir">vs. mesmo mês do ano passado</th></tr></thead>
-        <tbody>${linhas}</tbody></table></div>
-    </div>`;
+  // do mais antigo para o atual; os meses vazios do começo saem, mas ficam pelo menos 6 no gráfico
+  const todos = [...r.meses].reverse(), prim = todos.findIndex(m => Number(m.atual.pedidos) > 0);
+  const meses = todos.slice(Math.min(prim < 0 ? todos.length : prim, Math.max(0, todos.length - 6)));
+  const max = Math.max(...meses.map(m => Number(m.atual.vendido)), 1);
+  const desenhar = () => {
+    const sel = meses.find(m => m.mes === S.cache.mesVendas) || meses[meses.length - 1], a = sel.atual;
+    const nomeAnt = nomeMesVendas(sel.mes_anterior || new Date(Number(sel.mes.slice(0, 4)), Number(sel.mes.slice(5, 7)) - 2, 15).toISOString().slice(0, 10)).split(' de ')[0];
+    const frases = [compararVendas(sel.var_anterior_pct, `${sel.parcial ? 'no mesmo período de' : 'em'} ${nomeAnt}`),
+      compararVendas(sel.var_ano_pct, sel.parcial ? 'no mesmo período do ano passado' : 'no mesmo mês do ano passado')].filter(Boolean);
+    el.innerHTML = `
+      <div class="painel">
+        <div class="painel-cab"><h2>${esc(nomeMesVendas(sel.mes).replace(/^./, c => c.toUpperCase()))}${sel.parcial ? ` <span class="small muted">até ${esc(data(sel.ate).slice(0, 5))}</span>` : ''}</h2></div>
+        <div class="grade g3">
+          <div class="cartao-num"><span class="n num">${brl(a.vendido)}</span><span class="muted small">Vendido</span></div>
+          <div class="cartao-num"><span class="n num">${esc(a.pedidos)}</span><span class="muted small">${Number(a.pedidos) === 1 ? 'Pedido' : 'Pedidos'}</span></div>
+          <div class="cartao-num"><span class="n num">${a.ticket === null || a.ticket === undefined ? '—' : brl(a.ticket)}</span><span class="muted small">Ticket médio</span></div>
+        </div>
+        ${frases.length ? `<p class="small" style="margin:12px 0 0">${frases.join(' · ')}</p>` : ''}
+        <div class="gv" role="group" aria-label="Vendido por mês">${meses.map(m => { const v = Number(m.atual.vendido), on = m === sel;
+          return `<button type="button" class="gv-col ${on ? 'ativo' : ''}" data-mes="${esc(m.mes)}" aria-pressed="${on}" aria-label="${esc(nomeMesVendas(m.mes))}: ${esc(brl(v))}">
+            <span class="gv-dica">${esc(brl(v))}<br>${esc(pedQtd(m.atual.pedidos))}</span>
+            <span class="gv-area"><span class="gv-barra" style="height:${v > 0 ? Math.max(2, v / max * 100).toFixed(1) : 0}%"></span></span>
+            <span class="gv-mes">${esc(mesCurtoVendas(m.mes))}${m.mes.slice(5, 7) === '01' || m === meses[0] ? `<br>${esc(m.mes.slice(0, 4))}` : ''}</span></button>`; }).join('')}</div>
+        ${blocoExp('vendas-tabela', 'Ver em tabela', `<div class="tabela-wrap"><table><thead><tr><th>Mês</th><th class="dir">Vendido</th><th class="dir">Pedidos</th><th class="dir">Ticket médio</th></tr></thead>
+          <tbody>${[...meses].reverse().map(m => `<tr><td>${esc(nomeMesVendas(m.mes))}</td><td class="dir num">${brl(m.atual.vendido)}</td><td class="dir num">${esc(m.atual.pedidos)}</td><td class="dir num">${m.atual.ticket === null || m.atual.ticket === undefined ? '—' : brl(m.atual.ticket)}</td></tr>`).join('')}</tbody></table></div>`, false, 'leve')}
+      </div>`;
+    $$('[data-mes]', el).forEach(b => b.onclick = () => { S.cache.mesVendas = b.dataset.mes; desenhar(); const n = $(`[data-mes="${b.dataset.mes}"]`, el); if (n) n.focus(); });
+  };
+  desenhar();
 });

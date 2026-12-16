@@ -518,85 +518,48 @@ async function historicoCredito(cliente_id, nome) {
   };
 }
 
-/* ---------- COMISSÕES ---------- */
+/* ---------- COMISSÕES (D323): um cartão por vendedor, que abre os pedidos do mês dele ---------- */
 rota('comissoes', async (_p, el) => {
   definirTopoEm(el, 'Comissões', `<button class="btn" onclick="recarregar()">Atualizar</button>`);
-  const visao = S.cache.visaoComissao || 'mes';
-  const abasVisao = `<div class="chips" style="margin-bottom:14px"><button class="chip ${visao === 'mes' ? 'ativo' : ''}" data-visao="mes">Por mês</button><button class="chip ${visao === 'pedidos' ? 'ativo' : ''}" data-visao="pedidos">Por pedido</button></div>`;
-  const ligarVisao = () => $$('[data-visao]').forEach(b => b.onclick = () => { S.cache.visaoComissao = b.dataset.visao; recarregar(); });
-  if (visao === 'pedidos') { await comissoesPorPedido(el, abasVisao); ligarVisao(); return; }
   const comp = S.cache.compComissao || hoje().slice(0, 7);
   const r = await api('listar_comissoes', { competencia: comp + '-01' });
-  const nomeMes = iso => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
-  const doMes = r.fechamentos.filter(x => x.competencia === r.competencia);
-  const devidos = doMes.filter(x => x.recebe_comissao);
-  const economizado = doMes.reduce((s, x) => s + Number(x.valor_economizado || 0), 0);
-  const SIT = { aberto: ['Mês em andamento', 'b-cinza'], fechado: ['Aguardando repasse', 'b-ambar'], pago: ['Repassado', 'b-verde'] };
-  el.innerHTML = `${abasVisao}
-    <div class="painel filtros"><div class="linha-form">
-      <label class="campo" style="max-width:220px">Mês dos pagamentos<input type="month" id="c-mes" value="${comp}"></label>
-      <p class="small muted" style="flex:3;margin:0 0 9px">A comissão é de 5% sobre cada valor pago pelo cliente, contada no mês em que o pagamento entrou. O repasse acontece no 5º dia útil do mês seguinte.</p>
-    </div></div>
-    <div class="grade g3" style="margin-top:16px">
-      ${devidos.map(x => `<div class="cartao-num"><span class="n num">${brl(x.valor_devido)}</span><span class="muted small">${esc(x.vendedor_nome)} · repasse ${data(x.data_repasse_prevista)}</span>
-        <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${badge(...SIT[x.situacao])}
-        ${pode('gerencia_comissoes') && x.situacao === 'fechado' ? `<button class="btn prim peq" onclick="pagarComissao('${x.id}')">Marcar repasse feito</button>` : ''}
-        ${pode('gerencia_comissoes') && x.situacao === 'pago' ? `<button class="btn link peq" onclick="pagarComissao('${x.id}',true)">Desfazer</button>` : ''}</div></div>`).join('')}
-      ${economizado > 0 ? `<div class="cartao-num" style="border-color:var(--verde)"><span class="n num" style="color:var(--verde)">${brl(economizado)}</span><span class="muted small">Comissão economizada em vendas da diretoria</span></div>` : ''}
-      ${!doMes.length ? `<div class="vazio painel" style="grid-column:1/-1">Nenhum pagamento de cliente gerou comissão em ${nomeMes(r.competencia)}.</div>` : ''}
-    </div>
-    ${r.lancamentos.length ? `<div class="painel" style="margin-top:16px"><div class="painel-cab"><h2>Pagamentos que geraram comissão em ${nomeMes(r.competencia)}</h2></div>
-      <div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Pedido</th><th>Cliente</th><th>Vendedor</th><th class="dir">Valor pago</th><th class="dir">Comissão</th><th>Repasse</th></tr></thead><tbody>
-      ${r.lancamentos.map(l => `<tr><td class="num">${data(l.pago_em || l.created_at)}</td><td>${l.pedido_id ? `<a href="#/pedido/${l.pedido_id}">${esc(l.pedido_numero)}</a>` : '—'}</td>
-        <td>${esc(l.cliente_nome || '')}</td><td>${esc(l.vendedor_nome)}</td><td class="dir num">${brl(l.valor_base)}</td>
-        <td class="dir num" style="${l.valor_comissao < 0 ? 'color:var(--vermelho)' : ''}">${brl(l.valor_comissao)}</td>
-        <td>${situacaoLancamento(l)}</td></tr>`).join('')}
-      </tbody></table></div></div>` : ''}
-    ${r.fechamentos.length ? `<div class="painel" style="margin-top:16px"><div class="painel-cab"><h2>Últimos 12 meses</h2></div>
-      <div class="tabela-wrap"><table><thead><tr><th>Mês</th><th>Vendedor</th><th class="dir">Devido</th><th class="dir">Economizado</th><th>Repasse</th><th>Situação</th></tr></thead><tbody>
-      ${r.fechamentos.map(x => `<tr><td>${nomeMes(x.competencia)}</td><td>${esc(x.vendedor_nome)}</td><td class="dir num">${brl(x.valor_devido)}</td>
-        <td class="dir num">${Number(x.valor_economizado) ? brl(x.valor_economizado) : '—'}</td><td class="num">${x.pago_em ? 'Feito em ' + data(x.pago_em) : data(x.data_repasse_prevista)}</td><td>${badge(...SIT[x.situacao])}</td></tr>`).join('')}
-      </tbody></table></div></div>` : ''}`;
-  $('#c-mes').onchange = e => { S.cache.compComissao = e.target.value; recarregar(); };
-  ligarVisao();
+  // quem teve comissão nos últimos 12 meses continua aparecendo, mesmo com o mês zerado
+  const vend = {};
+  r.fechamentos.filter(x => x.recebe_comissao).forEach(x => (vend[x.vendedor_id] ||= { id: x.vendedor_id, nome: x.vendedor_nome, meses: [] }).meses.push(x));
+  const lista = Object.values(vend).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const economizado = r.fechamentos.filter(x => x.competencia === r.competencia).reduce((s, x) => s + Number(x.valor_economizado || 0), 0);
+  el.innerHTML = `
+    <div class="filtros" style="margin-bottom:16px"><label class="campo" style="max-width:220px;margin:0">Mês<input type="month" id="c-mes" max="${esc(hoje().slice(0, 7))}" value="${esc(comp)}"></label></div>
+    ${!lista.length ? '<div class="vazio painel">Nenhuma comissão neste período.</div>' : lista.map(v => cartaoComissao(v, r, lista.length === 1)).join('')}
+    ${economizado > 0 ? `<p class="small muted">Vendas da diretoria: ${brl(economizado)} de comissão economizada no mês.</p>` : ''}`;
+  $('#c-mes', el).onchange = e => { if (e.target.value) { S.cache.compComissao = e.target.value; recarregar(); } };
 });
-function situacaoLancamento(l) {
-  if (!l.devida) return badge('Economizada', 'b-verde');
-  if (l.tipo === 'estorno') return `${badge(l.repasse_feito_em ? 'Descontado em ' + data(l.repasse_feito_em) : 'Desconto no repasse de ' + data(l.repasse_previsto), 'b-vermelho')}<div class="small muted">${esc(l.motivo || '')}</div>`;
-  if (l.estornado) return `${badge('Repassada e estornada', 'b-cinza')}<div class="small muted">${esc(l.motivo || '')}</div>`;
-  return l.repasse_feito_em ? badge('Repassada em ' + data(l.repasse_feito_em), 'b-verde') : badge('A repassar em ' + data(l.repasse_previsto), 'b-ambar');
-}
-async function comissoesPorPedido(el, abasVisao) {
-  const f = S.cache.filtroComPed || (S.cache.filtroComPed = { filtro: 'todos', busca: '', vendedor_id: '' });
-  const r = await api('listar_comissoes', { visao: 'pedidos', ...f, limite: limLista('comped') });
-  const todas = pode('ve_todas_comissoes');
-  const abas = [['todos', 'Todos'], ['a_repassar', 'A repassar / descontar'], ['cancelados', 'Pedidos cancelados']];
-  el.innerHTML = `${abasVisao}
-    <div class="painel filtros">
-      <div class="chips" style="margin-bottom:12px">${abas.map(([k, n]) => `<button class="chip ${f.filtro === k ? 'ativo' : ''}" data-fc="${k}">${n}</button>`).join('')}</div>
-      <div class="linha-form" style="margin-bottom:12px">
-        <label class="campo" style="flex:2">Buscar<input type="search" id="cp-busca" value="${esc(f.busca)}" placeholder="Pedido ou cliente"></label>
-        ${todas ? `<label class="campo">Vendedor<select id="cp-vend"><option value="">Todos</option>${S.base.vendedores.map(v => `<option value="${v.id}" ${v.id === f.vendedor_id ? 'selected' : ''}>${esc(v.nome)}</option>`).join('')}</select></label>` : ''}
-      </div>
-      <p class="small muted" style="margin:0 0 10px">Cada pedido que já teve pagamento do cliente, com a comissão gerada e quanto já foi repassado. Se um pedido com comissão repassada for cancelado, o valor é descontado do vendedor no próximo repasse.</p>
-      ${r.pedidos.length ? `<div class="tabela-wrap"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Vendedor</th><th class="dir">Pago pelo cliente</th><th class="dir">Comissão</th><th class="dir">Repassada</th><th class="dir">A repassar</th><th>Situação</th></tr></thead><tbody>
-      ${r.pedidos.map(p => { const ar = Number(p.a_repassar || 0); return `<tr>
-        <td><a href="#/pedido/${p.pedido_id}"><b>${esc(p.pedido_numero)}</b></a></td><td>${esc(p.cliente_nome)}</td><td>${esc(p.vendedor_nome)}</td>
-        <td class="dir num">${brl(p.pago_cliente)}</td>
-        <td class="dir num">${p.devida ? brl(p.comissao_liquida) : `<span class="muted">${brl(p.comissao_liquida)}</span>`}</td>
-        <td class="dir num">${brl(p.repassada)}</td>
-        <td class="dir num" style="${ar < 0 ? 'color:var(--vermelho)' : ''}">${ar < 0 ? 'Descontar ' + brl(-ar) : brl(ar)}</td>
-        <td>${p.pedido_status === 'cancelado' ? `${badge('Pedido cancelado', 'b-vermelho')}<div class="small muted">${esc(p.motivo_cancelamento || '')}</div>`
-             : !p.devida ? badge('Economizada (diretoria)', 'b-verde')
-             : ar === 0 ? badge('Repassada', 'b-verde') : badge('A repassar', 'b-ambar')}</td></tr>`; }).join('')}
-      </tbody></table></div>` : '<div class="vazio">Nenhum pedido com comissão neste filtro.</div>'}
-      ${rodapeLista('comped', r.pedidos.length, r.total, 'pedido(s)')}
-    </div>`;
-  ligarMais(el, 'comped', recarregar);
-  const filtrar = () => { zerarLista('comped'); recarregar(); };
-  $$('[data-fc]').forEach(b => b.onclick = () => { f.filtro = b.dataset.fc; filtrar(); });
-  let t; $('#cp-busca').oninput = e => { f.busca = e.target.value; clearTimeout(t); t = setTimeout(filtrar, 450); };
-  if ($('#cp-vend')) $('#cp-vend').onchange = e => { f.vendedor_id = e.target.value; filtrar(); };
+const situacaoComissao = x => x.situacao === 'pago' ? badge('Paga em ' + data(x.pago_em).slice(0, 5), 'b-verde')
+  : x.situacao === 'fechado' ? badge('A pagar · ' + data(x.data_repasse_prevista).slice(0, 5), 'b-ambar') : badge('Mês em andamento', 'b-cinza');
+const botaoComissao = x => !pode('gerencia_comissoes') ? '' : x.situacao === 'fechado' ? `<button class="btn peq" onclick="pagarComissao('${esc(x.id)}')">Marcar como paga</button>`
+  : x.situacao === 'pago' ? `<button class="btn link peq" onclick="pagarComissao('${esc(x.id)}',true)">Desfazer</button>` : '';
+const nomeMesComissao = iso => nomeMesVendas(iso).replace(/^./, c => c.toUpperCase());
+function cartaoComissao(v, r, aberto) {
+  const atual = v.meses.find(x => x.competencia === r.competencia);
+  const demais = v.meses.filter(x => x.competencia !== r.competencia && Number(x.valor_devido)).sort((a, b) => b.competencia.localeCompare(a.competencia));
+  const atrasadas = demais.filter(x => x.situacao === 'fechado'), outros = demais.filter(x => x.situacao !== 'fechado');   // mês fechado e ainda não pago fica à vista
+  const peds = new Map();
+  r.lancamentos.filter(l => l.vendedor_id === v.id && l.devida).forEach(l => {
+    const k = l.pedido_id || l.id, p = peds.get(k) || { id: l.pedido_id, numero: l.pedido_numero, cliente: l.cliente_nome, base: 0, com: 0, motivos: [] };
+    p.base += Number(l.valor_base || 0); p.com += Number(l.valor_comissao || 0); if (l.tipo === 'estorno' && l.motivo) p.motivos.push(l.motivo);
+    peds.set(k, p);
+  });
+  const linhaMes = x => `<tr><td>${esc(nomeMesComissao(x.competencia))}</td><td>${situacaoComissao(x)}</td><td class="dir num">${brl(x.valor_devido)}</td><td class="dir" style="width:150px">${botaoComissao(x)}</td></tr>`;
+  const corpo = `
+    ${peds.size ? `<div class="tabela-wrap"><table><thead><tr><th>Pedido</th><th class="dir">Pago pelo cliente</th><th class="dir">Comissão</th></tr></thead>
+      <tbody>${[...peds.values()].map(p => `<tr><td>${p.id ? `<a href="#/pedido/${esc(p.id)}"><b>#${esc(p.numero)}</b></a>` : '—'}${p.cliente ? ' · ' + esc(p.cliente) : ''}${p.motivos.length ? `<div class="small muted">${esc(p.motivos.join(' · '))}</div>` : ''}</td>
+        <td class="dir num">${brl(p.base)}</td><td class="dir num"${p.com < 0 ? ' style="color:var(--vermelho)"' : ''}>${brl(p.com)}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="small muted" style="margin:0">Nenhum pedido pago neste mês.</p>'}
+    ${atual && botaoComissao(atual) ? `<div style="margin-top:10px">${botaoComissao(atual)}</div>` : ''}
+    ${outros.length ? blocoExp('com-ant-' + v.id, 'Outros meses', `<table><tbody>${outros.map(linhaMes).join('')}</tbody></table>`, false, 'leve') : ''}`;
+  return `<div class="painel" style="margin-bottom:12px">
+    ${blocoExp('com-' + v.id, `<span class="ar-linha"><span><b style="font-size:16px">${esc(v.nome)}</b> ${atual ? situacaoComissao(atual) : ''}</span><b class="num" style="font-size:20px">${brl(atual ? atual.valor_devido : 0)}</b></span>`, corpo, aberto)}
+    ${atrasadas.length ? `<table style="margin-top:8px"><tbody>${atrasadas.map(linhaMes).join('')}</tbody></table>` : ''}</div>`;
 }
 /* ---------- Boleto emitido pelo sistema no Inter (Módulo 6, Fase 4A) ----------
    O banco confere permissão (vendedor do pedido ou financeiro), parcela e cadastro do cliente;
