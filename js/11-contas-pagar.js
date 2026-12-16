@@ -82,6 +82,29 @@ function ligarCaixinhasInter(el) {
 const linkBoleto = c => c.arquivo_drive_id && /^[A-Za-z0-9_-]{10,}$/.test(c.arquivo_drive_id)
   ? `https://drive.google.com/file/d/${c.arquivo_drive_id}/view` : '';
 
+// aba "Canceladas" (D337): tira a conta da tela; o banco guarda o registro com quem excluiu e quando
+async function excluirCanceladasCP(ids, btn) {
+  if (!ids.length) return;
+  const c = S.cpContas[ids[0]], quais = ids.length === 1 && c ? `a conta cancelada de ${c.beneficiario} (${brl(c.valor)})` : `${ids.length} contas canceladas`;
+  if (!await confirmar(`Excluir ${quais}? Não dá para trazer de volta pela tela.`, 'Excluir', true)) return;
+  let r; try { r = await ocupado(btn, () => api('conta_pagar_excluir', { ids })); } catch { return; }
+  toast(Number(r.excluidas) === 1 ? 'Conta excluída.' : `${r.excluidas} contas excluídas.`); recarregar();
+}
+function ligarExcluirCanceladas(el) {
+  const barra = $('#cp-exc-barra', el); if (!barra) return;
+  const caixas = $$('[data-cp-exc-marca]', el), todas = $('#cp-exc-todas', el), marcadas = () => caixas.filter(x => x.checked).map(x => x.dataset.cpExcMarca);
+  const desenhar = () => {
+    const n = marcadas().length;
+    barra.style.display = n ? '' : 'none'; todas.checked = n === caixas.length;
+    $('[data-txt]', barra).textContent = `${n} ${n === 1 ? 'conta marcada' : 'contas marcadas'}`;
+  };
+  caixas.forEach(x => x.onchange = desenhar);
+  todas.onchange = () => { caixas.forEach(x => x.checked = todas.checked); desenhar(); };
+  $('[data-excluir]', barra).onclick = e => excluirCanceladasCP(marcadas(), e.currentTarget);
+  $$('[data-cp-exc]', el).forEach(b => b.onclick = () => excluirCanceladasCP([b.dataset.cpExc], b));
+  desenhar();
+}
+
 /* Parte 1B (D198): um arquivo por conta lançada à mão, no Drive compartilhado das contas a pagar (subpasta do mês do vencimento).
    O banco dá o nome e a pasta; o navegador manda direto para o Google; o n8n confere no Google antes de valer
    e manda o arquivo antigo para a lixeira. */
@@ -225,14 +248,15 @@ rota('contas-pagar', async (_p, el) => {
     const pagas = f.aba === 'pagas';
     corpo = busca + `<p class="small" style="margin:0 0 10px">${pagas ? 'Pagas' : 'Canceladas'} de ${data(de)} a ${data(ate)}: <b>${esc(r.total)}</b> conta(s) · <b class="num">${brl(r.soma)}</b></p>`
       + (!contas.length ? '<div class="vazio">Nenhuma conta neste filtro.</div>' : `<div class="tabela-wrap"><table>
-        <thead><tr><th>${pagas ? 'Pago em' : 'Cancelada em'}</th><th>Quem recebe</th><th>Conta</th><th class="dir">Valor</th><th></th></tr></thead>
+        <thead><tr>${pagas ? '' : '<th style="width:26px"><input type="checkbox" id="cp-exc-todas" aria-label="Marcar todas"></th>'}<th>${pagas ? 'Pago em' : 'Cancelada em'}</th><th>Quem recebe</th><th>Conta</th><th class="dir">Valor</th><th></th></tr></thead>
         <tbody>${contas.map(c => `<tr>
-          <td class="num">${pagas ? data(c.pago_em) : data(c.cancelado_em)}</td>
+          ${pagas ? '' : `<td><input type="checkbox" data-cp-exc-marca="${esc(c.id)}" aria-label="Marcar"></td>`}<td class="num">${pagas ? data(c.pago_em) : data(c.cancelado_em)}</td>
           <td>${esc(c.beneficiario)}<div class="small muted">${esc([c.descricao, 'venc. ' + data(c.vencimento)].filter(Boolean).join(' · '))}</div></td>
           <td class="small">${c.conta_id ? esc(nomeConta(c.conta_id)) : '<span class="muted">sem conta</span>'}</td>
           <td class="dir num">${brl(pagas ? (c.valor_pago ?? c.valor) : c.valor)}
             <div class="small muted">${pagas ? (c.quitada_menor ? `quitada · era ${brl(c.valor)}` : (c.pagamentos || []).length > 1 ? `${c.pagamentos.length} pagamentos` : c.pago_como === 'extrato' ? 'pelo extrato' : 'à mão') : esc(c.cancelado_motivo || '')}</div></td>
-          <td class="dir"><button class="btn link peq" data-cp-ver="${esc(c.id)}">Ver</button></td></tr>`).join('')}</tbody></table></div>`);
+          <td class="dir" style="white-space:nowrap"><button class="btn link peq" data-cp-ver="${esc(c.id)}">Ver</button>${pagas ? '' : `<button class="btn link peq" data-cp-exc="${esc(c.id)}">Excluir</button>`}</td></tr>`).join('')}</tbody></table></div>
+      ${pagas ? '' : '<div class="barra-acao" id="cp-exc-barra" style="display:none"><span data-txt></span><button class="btn" data-excluir>Excluir selecionadas</button></div>'}`);
   }
   el.innerHTML = `
     <div class="painel filtros">${chips}${corpo}
@@ -282,7 +306,7 @@ rota('contas-pagar', async (_p, el) => {
   $$('[data-cp-copiar]').forEach(b => b.onclick = async () => { const c = S.cpContas[b.dataset.cpCopiar]; if (c && await copiarTexto(c.linha_digitavel)) toast('Linha digitável copiada.'); });
   $$('[data-cp-chave]').forEach(b => b.onclick = async () => { const c = S.cpContas[b.dataset.cpChave]; if (c && await copiarTexto(c.chave_pix)) toast('Chave Pix copiada.'); });
   $$('[data-cp-pagar]').forEach(b => b.onclick = () => modalBaixarContaPagar(S.cpContas[b.dataset.cpPagar]));
-  ligarCaixinhasInter(el);
+  ligarCaixinhasInter(el); ligarExcluirCanceladas(el);
 });
 
 // a conta prevista fica no grupo da data dela, com o selo "Prevista" (valor ainda a confirmar)
