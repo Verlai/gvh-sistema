@@ -50,9 +50,9 @@ function blocoFinanceiroInicio(pd, fin) {
   return `${cabInicio('Financeiro')}
     ${pd.cobertura ? blocoCobertura(pd.cobertura) : ''}
     <div class="grade g3">
-      ${cartaoInicio('#/conciliacao', brl(rc.mes), 'Recebido no mês', linInicio(`Hoje: ${brl(rc.hoje)}`))}
-      ${cartaoInicio('#/resultado', brl(ar.ate_fim_mes), 'A receber até o fim do mês',
-        linInicio(`Hoje: ${brl(ar.hoje)} · próximos 7 dias: ${brl(ar.sete_dias)}`) + (Number(ar.atrasado_qtd) ? vermInicio(`Atrasado: ${brl(ar.atrasado)} (${esc(ar.atrasado_qtd)})`) : ''), 'abrirFluxoCaixa()')}
+      ${cartaoInicio('#/financeiro', brl(rc.mes), 'Recebido no mês', linInicio(`Hoje: ${brl(rc.hoje)}`))}
+      ${cartaoInicio('#/financeiro', brl(ar.ate_fim_mes), 'A receber até o fim do mês',
+        linInicio(`Hoje: ${brl(ar.hoje)} · próximos 7 dias: ${brl(ar.sete_dias)}`) + (Number(ar.atrasado_qtd) ? vermInicio(`Atrasado: ${brl(ar.atrasado)} (${esc(ar.atrasado_qtd)})`) : ''))}
       ${cartaoInicio('#/contas-pagar', brl(ap.ate_fim_mes), 'A pagar até o fim do mês',
         linInicio(`Hoje: ${brl(ap.hoje)} · próximos 7 dias: ${brl(ap.sete_dias)}`) + (Number(ap.vencido_qtd) ? vermInicio(`Vencido: ${brl(ap.vencido)} (${esc(ap.vencido_qtd)})`) : '')
         + (Number(ap.a_confirmar_qtd) ? linInicio(`${esc(ap.a_confirmar_qtd)} a confirmar`) : '')

@@ -48,7 +48,7 @@ async function fluxoCaixa(el, chips) {
       ${fo.previa ? '<div class="alerta" style="margin-bottom:12px">Falta lançar o saldo inicial dos fornecedores, em Contas a pagar › Fornecedores.</div>' : ''}
       ${blocosDia.length ? listaComMais('fc-mais', blocosDia, 15, 'dias') : '<div class="vazio">Nada previsto neste período.</div>'}
       <div class="lista-exp" style="margin-top:12px">
-        ${bloco('fc-atrasado', 'A receber atrasado', r.atrasado || {})}
+        ${bloco('fc-atrasado', 'A receber com data vencida', r.atrasado || {})}
         ${bloco('fc-semdata', 'A receber sem data', r.sem_data || {})}
         ${blocoExp('fc-avulsas', `Contas a receber avulsas${cr.total ? ` <span class="small muted">· ${esc(cr.total)}</span>` : ''}`, blocoContasReceber(cr), false)}
       </div>
@@ -206,7 +206,7 @@ function blocoCobertura(c) {
     c.sem_saldo && 'O saldo do Inter ainda não foi lido: a conta começa em R$ 0,00.',
     Number(sc.qtd) && `${esc(sc.qtd)} ${Number(sc.qtd) === 1 ? 'material sem custo' : 'materiais sem custo'} (${brl(sc.venda)} de venda): o "a pagar" está menor que o real.`,
     c.fornecedor_previa && 'A dívida com os fornecedores é uma prévia, até lançar o saldo inicial de cada um.',
-    Number(c.atrasado) && `${brl(c.atrasado)} de parcelas atrasadas fora da conta.`,
+    Number(c.atrasado) && `${brl(c.atrasado)} de parcelas com data vencida fora da conta.`,
     Number(c.sem_data) && `${brl(c.sem_data)} de parcelas sem data fora da conta.`].filter(Boolean);
   return `<div class="cobertura">
     <div class="cobertura-topo"><span><span class="n num" style="color:var(${cor})">${brl(Math.abs(cob))}</span>

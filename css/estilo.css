@@ -580,3 +580,8 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .cl-linha .btn.link{padding-left:4px;padding-right:4px}
 .fc-dia{margin-bottom:14px}
 .fc-dia-cab{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--linha)}
+/* A receber */
+.cartao-filtro{display:block;width:100%;font:inherit;text-align:left;color:inherit;cursor:pointer}
+.cartao-filtro.ativo{border-color:var(--grafite);box-shadow:inset 0 0 0 1px var(--grafite)}
+.ar-linha{display:inline-flex;justify-content:space-between;gap:12px;width:calc(100% - 28px);vertical-align:middle}
+.ar-pedido{margin-bottom:8px}
