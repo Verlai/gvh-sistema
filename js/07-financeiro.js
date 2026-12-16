@@ -154,7 +154,7 @@ rota('conciliacao', async (_p, el) => {
       <div class="tabela-wrap"><table>
         <thead><tr>${g.sem_conta ? '<th style="width:26px"><input type="checkbox" id="cl-todos" aria-label="Selecionar todos"></th>' : ''}<th>Data</th><th>De / para</th><th>Classificação</th><th class="dir">Valor</th></tr></thead>
         <tbody>${mov.map(m => `<tr>
-          ${g.sem_conta ? `<td><input type="checkbox" class="sel-cl" value="${esc(m.id)}" aria-label="Selecionar"></td>` : ''}
+          ${g.sem_conta ? `<td>${m.partes ? '' : `<input type="checkbox" class="sel-cl" value="${esc(m.id)}" aria-label="Selecionar">`}</td>` : ''}
           <td class="num">${data(m.data)}</td>
           <td>${esc(m.nome || m.descricao || m.titulo || '—')}<div class="small muted">${esc([TIPOS_MOV[m.tipo] || m.tipo, m.descricao_pix].filter(Boolean).join(' · '))}</div></td>
           <td>${celulaClassificacao(m)}</td>
@@ -174,12 +174,17 @@ rota('conciliacao', async (_p, el) => {
   $('#ext-de', el).onchange = e => { g.de = e.target.value; filtrar(); };
   $('#ext-ate', el).onchange = e => { g.ate = e.target.value; filtrar(); };
   $$('[data-cl]', el).forEach(b => b.onclick = () => classificarNaLinha(b.closest('td'), S.movClass[b.dataset.cl]));
+  $$('[data-div]', el).forEach(b => b.onclick = () => modalDividir(S.movClass[b.dataset.div]));
   if (g.sem_conta && mov.length) ligarClassificarVarios(el);
 });
 const contaSemNumero = id => nomeConta(id).replace(/^\d+ · /, '');
 function celulaClassificacao(m) {
   if (m.e_devolucao || (m.usos || []).length) return usoMovimento(m);
   const dev = Number(m.devolvido) > 0 ? `<div class="small" style="color:var(--vermelho)">devolvido ${brl(m.devolvido)}</div>` : '';
+  if (m.partes) {
+    const falta = m.partes.some(p => !p.conta_id);
+    return `<button class="btn ${falta ? 'peq cl-falta' : 'link peq cl-conta'}" data-div="${esc(m.id)}" title="${esc(m.partes.map(p => `${p.conta_id ? contaSemNumero(p.conta_id) : 'Sem classificação'}: ${brl(p.valor)}`).join(' · '))}">Dividido em ${m.partes.length}</button>${falta ? '<span class="small muted">falta classificar</span>' : ''}${dev}`;
+  }
   if (m.conta_id) return `<button class="btn link peq cl-conta" data-cl="${esc(m.id)}" title="Mudar a classificação">${esc(contaSemNumero(m.conta_id))}</button>${eEstorno(m) ? '<span class="small muted">estorno</span>' : ''}${m.pode_usar && Number(m.saldo) > 0 && m.origem === 'padrao' ? '<span class="small muted">sem pedido</span>' : ''}${dev}`;
   return `<button class="btn peq cl-falta" data-cl="${esc(m.id)}">${m.sugestao_conta_id ? esc(contaSemNumero(m.sugestao_conta_id)) + '?' : 'Classificar'}</button>${dev}`;
 }
@@ -189,7 +194,7 @@ function classificarNaLinha(cel, m) {
   const lista = listaContasBusca(natureza, natureza === 'entrada', sel);
   cel.innerHTML = `<div class="cl-linha">${campoContaBusca(cid, sel, lista, '')}
     ${m.tem_documento ? '<label class="check small" title="Os próximos movimentos deste CPF/CNPJ entram sozinhos nesta conta"><input type="checkbox" data-sempre> Sempre</label>' : ''}
-    <button class="btn prim peq" data-s>Salvar</button><button class="btn link peq" data-mais>Mais opções</button><button class="btn link peq" data-x aria-label="Cancelar">×</button></div>`;
+    <button class="btn prim peq" data-s>Salvar</button><button class="btn link peq" data-dividir>Dividir</button><button class="btn link peq" data-mais>Mais opções</button><button class="btn link peq" data-x aria-label="Cancelar">×</button></div>`;
   const inp = cel.querySelector('input[type=text]');
   const fechar = () => { cel.innerHTML = celulaClassificacao(m); const b = $('[data-cl]', cel); if (b) b.onclick = () => classificarNaLinha(cel, m); };
   prepararContaBusca(inp, lista); inp.focus(); inp.select();
@@ -204,6 +209,7 @@ function classificarNaLinha(cel, m) {
   $('[data-s]', cel).onclick = salvar;
   inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); salvar(); } if (e.key === 'Escape') fechar(); };
   $('[data-x]', cel).onclick = fechar;
+  $('[data-dividir]', cel).onclick = () => { fechar(); modalDividir(m); };
   $('[data-mais]', cel).onclick = () => { const c = valorContaBusca(inp); fechar(); modalClassificar([m.id], c || '', false); };
 }
 function ligarClassificarVarios(el) {

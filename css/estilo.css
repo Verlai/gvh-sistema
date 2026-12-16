@@ -597,3 +597,9 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .gv-dica{display:none;position:absolute;top:-14px;left:50%;transform:translateX(-50%);z-index:2;padding:5px 9px;border-radius:var(--raio-s);background:var(--grafite);color:#fff;font-size:12px;line-height:16px;white-space:nowrap;pointer-events:none}
 .gv-col:hover .gv-dica,.gv-col:focus-visible .gv-dica{display:block}
 .gv-col:first-child .gv-dica{left:0;transform:none} .gv-col:last-child .gv-dica{left:auto;right:0;transform:none}
+/* dividir um movimento (rateio) */
+.dv-linha{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--linha-2)}
+.dv-linha .campo{flex:2;min-width:190px;margin:0}
+.dv-linha .dv-desc,.dv-linha .dv-forn{flex:1.4;min-width:130px;width:auto}
+.dv-linha .dv-valor{flex:0 0 120px;width:120px;text-align:right}
+.dv-linha [hidden]{display:none}

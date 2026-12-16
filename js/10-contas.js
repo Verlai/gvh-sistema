@@ -150,6 +150,78 @@ function blocoCielo(c) {
   return `<div class="lista-exp" style="margin-top:12px">${blocoExp('res-cielo', resumo, corpo, false)}</div>`;
 }
 
+/* ---------- DIVIDIR um movimento em várias contas (rateio, D324) ----------
+   As contas a pagar que estão no cartão aparecem para marcar: cada uma vira uma parte e fica paga (D325).
+   O que faltar dividir fica "Sem classificação" e continua na fila. O banco confere a soma. */
+async function modalDividir(mv) {
+  let r; try { r = await api('movimento_partes', { id: mv.id }); } catch { return; }
+  const saida = mv.operacao === 'D', total = Math.round(Number(mv.valor) * 100), dividido = r.partes.length > 0;
+  // contas do cartão: as que já estão nesta divisão (pagas por ela) e as que ainda estão em aberto
+  const doCartao = r.partes.filter(p => p.conta_pagar_id).map(p => ({ id: p.conta_pagar_id, nome: p.nome, descricao: '', valor: p.valor, conta_id: p.conta_id, marcada: true }));
+  if (saida) r.cartao.forEach(c => { const j = doCartao.find(x => x.id === c.id);
+    if (j) j.valor = Math.round((Number(j.valor) + Number(c.valor)) * 100) / 100; else doCartao.push({ ...c, marcada: !dividido && c.fatura <= diaMais(mv.data, 5) }); });
+  const lista = listaContasBusca(saida ? 'saida' : 'entrada', !saida); let seq = 0;
+  const m = abrirModal({ titulo: dividido ? 'Mudar a divisão' : 'Dividir', largo: true, corpo: `
+    <p style="margin:0 0 12px"><b>${esc(mv.nome || mv.descricao || mv.titulo || '—')}</b> · ${data(mv.data)} · <b class="num">${brl(mv.valor)}</b></p>
+    ${doCartao.length ? `<div style="margin-bottom:14px"><b class="small">Contas no cartão</b>
+      ${doCartao.map(c => `<div class="dv-linha" data-cc="${esc(c.id)}"><label class="check" style="flex:1;white-space:normal"><input type="checkbox" ${c.marcada ? 'checked' : ''}> ${esc([c.nome, c.descricao].filter(Boolean).join(' · '))}
+          <span class="small muted">${esc(c.conta_id ? contaSemNumero(c.conta_id) : 'sem conta')}${c.fatura ? ` · fatura ${esc(data(c.fatura).slice(0, 5))}` : ''}</span></label>
+        <input type="number" step="0.01" min="0.01" class="dv-valor" value="${esc(c.valor)}" aria-label="Valor"></div>`).join('')}</div>` : ''}
+    <div id="dv-partes"></div>
+    <button type="button" class="btn peq" id="dv-mais" style="margin-top:10px;width:auto;align-self:flex-start;justify-self:start">Acrescentar parte</button>
+    <p id="dv-falta" style="margin:14px 0 0"></p>`,
+    rodape: `<button class="btn" data-v>Voltar</button>${dividido ? '<button class="btn" data-des>Desfazer a divisão</button>' : ''}<button class="btn prim" data-s>Salvar</button>` });
+  const caixa = $('#dv-partes', m.el), cent = v => Math.round(Number(v || 0) * 100);
+  const linhasCC = () => $$('[data-cc]', m.el).filter(l => $('input[type=checkbox]', l).checked);
+  const soma = () => linhasCC().concat($$('[data-parte]', caixa)).reduce((s, l) => s + cent($('.dv-valor', l).value), 0);
+  const atualizar = () => {
+    const f = total - soma();
+    $('#dv-falta', m.el).innerHTML = f === 0 ? '<b style="color:var(--verde)">Tudo dividido.</b>' : f > 0 ? `Falta dividir <b class="num">${brl(f / 100)}</b> <span class="small muted">· fica sem classificação</span>`
+      : `<b style="color:var(--vermelho)">Passou ${brl(-f / 100)} do valor.</b>`;
+  };
+  const nova = (p = {}) => {
+    const n = ++seq, div = document.createElement('div'); div.className = 'dv-linha'; div.dataset.parte = n;
+    div.innerHTML = `${campoContaBusca('dv-c' + n, p.conta_id || '', lista, '')}
+      <select class="dv-forn" aria-label="Fornecedor" hidden><option value="">Qual fornecedor?</option>${S.plano.fornecedores.map(x => `<option value="${esc(x.id)}" ${x.id === p.fornecedor_id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>
+      <input type="text" class="dv-desc" maxlength="200" placeholder="Descrição" aria-label="Descrição" value="${esc(p.descricao || '')}">
+      <input type="number" step="0.01" min="0.01" class="dv-valor" placeholder="Valor" aria-label="Valor" value="${esc(p.valor ?? '')}">
+      <button type="button" class="btn link peq" aria-label="Tirar esta parte">×</button>`;
+    caixa.appendChild(div);
+    const inp = $('.campo input', div), forn = $('.dv-forn', div); prepararContaBusca(inp, lista);
+    const verForn = () => { const id = valorContaBusca(inp); forn.hidden = !(id && /^29 · /.test(nomeConta(id))); }, antes = inp.onchange;
+    inp.onchange = () => { antes(); verForn(); }; verForn();
+    $('button', div).onclick = () => { div.remove(); atualizar(); };
+    return div;
+  };
+  r.partes.filter(p => !p.conta_pagar_id && (p.conta_id || p.descricao)).forEach(nova);
+  if (!caixa.children.length) { nova(); if (!doCartao.length) nova(); }
+  m.el.addEventListener('input', atualizar); m.el.addEventListener('change', atualizar); atualizar();
+  $('#dv-mais', m.el).onclick = () => { const f = total - soma(), l = nova({ valor: f > 0 ? (f / 100).toFixed(2) : '' }); atualizar(); $('.campo input', l).focus(); };
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  const des = m.el.querySelector('[data-des]');
+  if (des) des.onclick = async () => {
+    if (!await confirmar(`Desfazer a divisão? O movimento volta a ficar sem classificação${doCartao.some(c => c.marcada) ? ' e as contas voltam para o cartão' : ''}.`, 'Desfazer')) return;
+    try { await ocupado(des, () => api('movimento_dividir', { id: mv.id, desfazer: true })); } catch { return; }
+    m.fechar(); toast('Divisão desfeita.'); recarregar();
+  };
+  m.el.querySelector('[data-s]').onclick = async e => {
+    const partes = [];
+    for (const l of linhasCC()) { const v = cent($('.dv-valor', l).value); if (v <= 0) return toast('Informe o valor das contas marcadas.', true); partes.push({ conta_pagar_id: l.dataset.cc, valor: (v / 100).toFixed(2) }); }
+    for (const l of $$('[data-parte]', caixa)) {
+      const inp = $('.campo input', l), v = cent($('.dv-valor', l).value), conta = valorContaBusca(inp), desc = $('.dv-desc', l).value.trim();
+      if (!v && !conta && !desc && !inp.value.trim()) continue;   // linha vazia
+      if (conta === null) return toast('Escolha a conta da lista.', true);
+      if (v <= 0) return toast('Informe o valor de cada parte.', true);
+      partes.push({ conta_id: conta, valor: (v / 100).toFixed(2), descricao: desc, fornecedor_id: $('.dv-forn', l).hidden ? '' : $('.dv-forn', l).value });
+    }
+    const f = total - soma();
+    if (f < 0) return toast('As partes passam do valor do movimento.', true);
+    if (f > 0) partes.push({ valor: (f / 100).toFixed(2) });
+    if (partes.length < 2 && !(partes[0] && partes[0].conta_pagar_id)) return toast('Divida em pelo menos 2 partes.', true);
+    try { await ocupado(e.currentTarget, () => api('movimento_dividir', { id: mv.id, partes })); } catch { return; }
+    m.fechar(); toast(`Dividido em ${partes.length}.`); recarregar();
+  };
+}
 // janela para classificar vários de uma vez, ou com centro de custo e fornecedor (na linha: classificarNaLinha, no 07)
 function modalClassificar(ids, contaInicial, sempre) {
   const movs = ids.map(id => S.movClass[id]).filter(Boolean);
@@ -210,7 +282,14 @@ function planoContasTela(el, chips) {
       ${blocoExp('pc-centros', `Centros de custo <span class="small muted">· ${P.centros.filter(c => c.ativo).length}</span>`, `
         <div class="chips" style="margin-bottom:10px">${P.centros.map(c => `<button class="chip ${c.ativo ? '' : 'inativo'}" data-cc="${c.id}" title="Editar">${esc(c.nome)}${c.ativo ? '' : ' (desativado)'}</button>`).join('')}</div>
         <button class="btn peq" id="cc-novo">Novo centro</button>`, false)}
+      ${blocoExp('pc-cartao', `Cartão de crédito <span class="small muted">· fatura dia ${esc(P.cartao_dia)}</span>`, `
+        <div class="linha-form" style="align-items:flex-end"><label class="campo" style="max-width:180px">Dia do vencimento<input type="number" id="cart-dia" min="1" max="28" value="${esc(P.cartao_dia)}"></label>
+          <button class="btn prim" id="cart-ok" style="margin-bottom:6px;flex:0 0 auto">Salvar</button></div>`, false)}
     </div>`;
+  $('#cart-ok').onclick = async e => {
+    try { await ocupado(e.currentTarget, () => api('cartao_dia_salvar', { dia: $('#cart-dia').value })); } catch { return; }
+    toast('Dia da fatura salvo.'); recarregar();
+  };
   $('#pc-nova').onclick = () => modalConta();
   $$('[data-pc]').forEach(b => b.onclick = () => modalConta(P.contas.find(c => c.id === Number(b.dataset.pc))));
   $('#cc-novo').onclick = () => modalCentro();

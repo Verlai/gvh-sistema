@@ -4,7 +4,7 @@
    o mesmo código de barras. A saída paga entra na conta do plano escolhida aqui (sem passar pelo "Classificar").
    Só quem edita o financeiro (Diretor, Financeiro, Administrador). */
 const GRUPOS_CP = [
-  ['a_confirmar', 'A confirmar (e-mail)'], ['vencida', 'Vencidas'], ['hoje', 'Vencem hoje'], ['semana', 'Próximos 7 dias'], ['depois', 'Depois']];
+  ['a_confirmar', 'A confirmar (e-mail)'], ['vencida', 'Vencidas'], ['hoje', 'Vencem hoje'], ['semana', 'Próximos 7 dias'], ['depois', 'Depois'], ['cartao', 'No cartão']];
 const FORMAS_CP = { boleto: 'Boleto', pix: 'Pix', transferencia: 'Transferência', cartao: 'Cartão', debito_automatico: 'Débito automático', dinheiro: 'Dinheiro', outro: 'Outro' };
 const SITUACAO_CP = { prevista: ['Prevista (valor a confirmar)', 'b-cinza'], a_conferir: ['A confirmar', 'b-azul'], a_pagar: ['A pagar', 'b-ambar'],
                       paga: ['Paga', 'b-verde'], cancelada: ['Cancelada', 'b-cinza'] };
@@ -23,6 +23,10 @@ const AUTO_CP = { comissao: ['Comissão', '#/comissoes', 'Comissões'], designer
 const eAutoCP = c => !!AUTO_CP[c.origem];
 // conta do plano marcada como pessoal: ao pagar, abate o pró-labore do mês (D308)
 const seloPessoal = c => c.conta_id && ((S.plano?.contas || []).find(p => p.id === Number(c.conta_id)) || {}).pessoal ? badge('Pró-labore', 'b-digital') : '';
+// conta paga no cartão de crédito (D325): o dinheiro sai na fatura; ela é baixada quando a fatura é dividida na Conciliação
+const noCartao = c => !!c.cartao_fatura && ['prevista', 'a_pagar'].includes(c.situacao);
+const seloCartao = c => noCartao(c) ? ' ' + badge('No cartão · fatura ' + data(c.cartao_fatura).slice(0, 5), 'b-azul') : '';
+const podeCartao = c => ['prevista', 'a_pagar'].includes(c.situacao) && !eAutoCP(c) && c.origem !== 'adiantamento' && !interVivo(c);
 const seloAuto = c => eAutoCP(c) ? badge(AUTO_CP[c.origem][0], 'b-digital') : c.origem === 'adiantamento' ? badge('Adiantamento', 'b-digital') : '';
 /* ---------- Enviar ao Inter (Parte 3, D207–D210) ----------
    O banco decide o que pode ir (c.inter.pode_enviar / motivo); o n8n manda ao Inter e o pagamento fica
@@ -200,7 +204,7 @@ rota('contas-pagar', async (_p, el) => {
     const rs = r.resumo || {};
     const cartoes = `<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:14px">${GRUPOS_CP.map(([k, n]) => {
       const g = rs[k] || {};
-      if (k === 'a_confirmar' && !Number(g.qtd)) return '';
+      if (['a_confirmar', 'cartao'].includes(k) && !Number(g.qtd)) return '';
       return `<div class="cartao-num ${k === 'vencida' && Number(g.qtd) ? 'alerta-num' : ''}"><span class="n num">${brl(g.valor || 0)}</span>
         <span class="small" style="display:block">${n}</span><span class="muted small">${esc(g.qtd || 0)} conta(s)</span></div>`; }).join('')}</div>`;
     const abrir = f.busca && contas.length <= 3;
@@ -288,7 +292,7 @@ function tabelaContasPagar(cs) {
     <tbody>${cs.map(c => `<tr>
       <td>${c.inter && c.inter.pode_enviar ? `<input type="checkbox" data-cp-marca="${esc(c.id)}" title="Marcar para enviar ao Inter">` : ''}</td>
       <td class="num">${data(c.vencimento)}</td>
-      <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloPessoal(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A confirmar', 'b-azul') : ''}${c.situacao === 'prevista' ? ' ' + badge('Prevista', 'b-cinza') : ''}${seloInter(c)}
+      <td><b>${esc(c.beneficiario)}</b> ${seloAuto(c)}${seloPessoal(c)}${seloRepete(c)}${c.situacao === 'a_conferir' ? ' ' + badge('A confirmar', 'b-azul') : ''}${c.situacao === 'prevista' ? ' ' + badge('Prevista', 'b-cinza') : ''}${seloCartao(c)}${seloInter(c)}
         <div class="small muted">${esc([FORMAS_CP[c.forma] || '', c.descricao].filter(Boolean).join(' · '))}</div></td>
       <td class="small">${c.conta_id ? esc(nomeConta(c.conta_id)) : '<span class="muted">sem conta</span>'}</td>
       <td class="dir num">${brl(faltaCP(c))}${Number(c.pago_total) ? `<div class="small muted">falta · pago ${brl(c.pago_total)} de ${brl(c.valor)}</div>` : ''}${c.situacao === 'prevista' ? '<div class="small muted">previsto</div>' : ''}</td>
@@ -296,8 +300,26 @@ function tabelaContasPagar(cs) {
         ${c.linha_digitavel ? `<button class="btn link peq" data-cp-copiar="${esc(c.id)}" title="Copiar a linha digitável">Copiar linha</button>` : ''}
         ${c.forma === 'pix' && c.chave_pix ? `<button class="btn link peq" data-cp-chave="${esc(c.id)}" title="Copiar a chave Pix">Copiar chave</button>` : ''}
         ${linkBoleto(c) ? `<a class="btn link peq" href="${esc(linkBoleto(c))}" target="_blank" rel="noopener">Boleto</a>` : ''}
-        ${(eAutoCP(c) && c.situacao === 'prevista') || interVivo(c) ? '' : `<button class="btn link peq" data-cp-pagar="${esc(c.id)}">Pagar</button>`}
+        ${(eAutoCP(c) && c.situacao === 'prevista') || interVivo(c) || noCartao(c) ? '' : `<button class="btn link peq" data-cp-pagar="${esc(c.id)}">Pagar</button>`}
         <button class="btn link peq" data-cp-ver="${esc(c.id)}">Ver</button></td></tr>`).join('')}</tbody></table></div>`;
+}
+
+// escolhe a fatura do cartão em que a conta entra, ou tira do cartão
+function modalCartaoCP(c) {
+  const fats = (S.plano?.cartao_faturas || []).slice(), atual = c.cartao_fatura;
+  if (atual && !fats.includes(atual)) fats.unshift(atual);
+  const m = abrirModal({ titulo: 'Pagar no cartão', corpo: `
+    <p style="margin:0 0 12px"><b>${esc(c.beneficiario)}</b> · ${brl(faltaCP(c))}</p>
+    <label class="campo" style="max-width:260px">Fatura<select id="ct-fat">${fats.map(f => `<option value="${esc(f)}" ${f === atual ? 'selected' : ''}>vence ${esc(data(f))}</option>`).join('')}</select></label>
+    <p class="small muted" style="margin:0">A conta fica paga quando a fatura for dividida na Conciliação.</p>`,
+    rodape: `<button class="btn" data-v>Voltar</button>${noCartao(c) ? '<button class="btn" data-tirar>Tirar do cartão</button>' : ''}<button class="btn prim" data-s>Salvar</button>` });
+  const gravar = async (btn, fatura, msg) => {
+    try { await ocupado(btn, () => api('conta_pagar_cartao', { id: c.id, fatura })); } catch { return; }
+    m.fechar(); toast(msg); recarregar();
+  };
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  m.el.querySelector('[data-s]').onclick = e => gravar(e.currentTarget, $('#ct-fat', m.el).value, 'Conta no cartão.');
+  const t = m.el.querySelector('[data-tirar]'); if (t) t.onclick = e => gravar(e.currentTarget, '', 'Conta fora do cartão.');
 }
 
 // detalhe de uma conta (janela), com as ações que servem para a situação dela
@@ -316,8 +338,8 @@ function verContaPagar(id) {
     : it.ultimo ? `${badge(it.ultimo.rotulo, ['recusado', 'falhou'].includes(it.ultimo.situacao) ? 'b-vermelho' : 'b-cinza')} <span class="small muted">${esc([dataHora(it.ultimo.em), it.ultimo.erro].filter(Boolean).join(' · '))}</span>`
     : '';
   const m = abrirModal({ titulo: c.beneficiario, largo: true, corpo: `
-    <p style="margin:0 0 10px">${badge(...SITUACAO_CP[c.situacao])} ${seloAuto(c)} ${seloPessoal(c)} ${seloRepete(c, true)}${seloInter(c)}</p>
-    ${aberta && !it.situacao && !it.pode_enviar && it.motivo && ['boleto', 'pix'].includes(c.forma) ? `<p class="small muted" style="margin:0 0 10px">Enviar ao Inter: ${esc(it.motivo)}</p>` : ''}
+    <p style="margin:0 0 10px">${badge(...SITUACAO_CP[c.situacao])} ${seloAuto(c)} ${seloPessoal(c)} ${seloRepete(c, true)}${seloCartao(c)}${seloInter(c)}</p>
+    ${aberta && !noCartao(c) && !it.situacao && !it.pode_enviar && it.motivo && ['boleto', 'pix'].includes(c.forma) ? `<p class="small muted" style="margin:0 0 10px">Enviar ao Inter: ${esc(it.motivo)}</p>` : ''}
     ${c.origem === 'salario' ? `<p class="small muted" style="margin:0 0 10px">Salário calculado pelo sistema a partir do bloco "Salário" no <a href="${rotaAuto}">${esc(telaAuto)}</a>:
       salário − adiantamentos − descontos. O valor muda sozinho quando um adiantamento ou desconto é lançado ou cancelado. Para mudar o salário ou lançar adiantamento e desconto, abra a pessoa em Usuários.</p>`
       : c.origem === 'adiantamento' ? `<p class="small muted" style="margin:0 0 10px">Adiantamento de salário. Já está descontado do salário do mês. Se cancelar, o valor volta para o salário.</p>`
@@ -342,7 +364,7 @@ function verContaPagar(id) {
       ${linha('No Inter', txtInter)}
       ${linha('Pago', Number(c.pago_total) ? `<b class="num">${brl(c.pago_total)}</b> de ${brl(c.valor)}${aberta ? ` · falta <b class="num">${brl(faltaCP(c))}</b>` : c.quitada_menor ? ' · dada por quitada' : ''}` : '')}
       ${linha('Pagamentos', (c.pagamentos || []).map(p => `<div>${esc(data(p.data))} · <b class="num">${brl(p.valor)}</b> · <span class="small muted">${p.como === 'extrato' ? esc(p.descricao || 'pelo extrato') : 'fora do extrato'}</span>
-        ${aberta && vivo ? '' : `<button class="btn link peq" data-desf-um="${esc(p.id)}">Desfazer</button>`}</div>`).join(''))}
+        ${p.rateio ? '<span class="small muted">· divisão da fatura</span>' : aberta && vivo ? '' : `<button class="btn link peq" data-desf-um="${esc(p.id)}">Desfazer</button>`}</div>`).join(''))}
       ${linha('Cancelada', c.cancelado_em ? `${esc(dataHora(c.cancelado_em))} · ${esc(c.cancelado_motivo || '')}` : '')}
       ${linha('Lançada', `${esc(dataHora(c.criado_em))}${c.criado_por ? ' · ' + esc(c.criado_por) : ''}${c.origem === 'recorrencia' ? ' · gerada pela conta do mês anterior' : c.origem === 'email' ? ' · lida do e-mail' : auto ? ' · pelo sistema' : ''}`)}
     </tbody></table>`,
@@ -357,11 +379,12 @@ function verContaPagar(id) {
       ${aceitaArquivoCP(c) && c.arquivo_drive_id ? '<button class="btn" data-arq-tirar>Tirar boleto</button>' : ''}
       ${aceitaArquivoCP(c) ? `<button class="btn" data-arq>${c.arquivo_drive_id ? 'Trocar boleto' : 'Anexar boleto'}</button>` : ''}
       ${c.quitada_menor ? '<button class="btn prim" data-reabrir>Reabrir (falta pagar)</button>' : ''}
-      ${c.situacao === 'paga' && (c.pagamentos || []).length !== 1 ? '<button class="btn" data-desf>Desfazer todos os pagamentos</button>' : ''}
+      ${c.situacao === 'paga' && (c.pagamentos || []).length !== 1 && !(c.pagamentos || []).some(p => p.rateio) ? '<button class="btn" data-desf>Desfazer todos os pagamentos</button>' : ''}
       ${aberta && Number(c.pago_total) && c.origem !== 'adiantamento' ? '<button class="btn" data-quitar>Dar por quitada</button>' : ''}
       ${c.linha_digitavel && aberta ? '<button class="btn" data-cop>Copiar linha</button>' : ''}
       ${c.situacao === 'a_conferir' ? '<button class="btn prim" data-cfm>Confirmar (e-mail)</button>' : ''}
-      ${aberta && !vivo && !(auto && c.situacao === 'prevista') && c.situacao !== 'a_conferir' ? `<button class="btn ${it.pode_enviar ? '' : 'prim'}" data-pg>Marcar pagamento</button>` : ''}` });
+      ${podeCartao(c) ? `<button class="btn" data-cartao>${noCartao(c) ? 'Cartão…' : 'Pagar no cartão'}</button>` : ''}
+      ${aberta && !noCartao(c) && !vivo && !(auto && c.situacao === 'prevista') && c.situacao !== 'a_conferir' ? `<button class="btn ${it.pode_enviar ? '' : 'prim'}" data-pg>Marcar pagamento</button>` : ''}` });
   const q = s => m.el.querySelector(s);
   q('[data-v]').onclick = m.fechar;
   if (q('[data-int-env]')) q('[data-int-env]').onclick = async e => { if (await enviarAoInter([c.id], e.currentTarget)) m.fechar(); };
@@ -375,6 +398,7 @@ function verContaPagar(id) {
   if (q('[data-arq-tirar]')) q('[data-arq-tirar]').onclick = () => tirarArquivoCP(c, () => { m.fechar(); recarregar(); });
   if (q('[data-senha-ver]')) q('[data-senha-ver]').onclick = async () => { const s = await senhaDaConta(c); q('#cp-senha-v').textContent = s || '(sem senha)'; };
   if (q('[data-senha-cop]')) q('[data-senha-cop]').onclick = async () => { const s = await senhaDaConta(c); if (s && await copiarTexto(s)) toast('Senha copiada.'); };
+  if (q('[data-cartao]')) q('[data-cartao]').onclick = () => { m.fechar(); modalCartaoCP(c); };
   if (q('[data-pg]')) q('[data-pg]').onclick = () => { m.fechar(); modalBaixarContaPagar(c); };
   if (q('[data-cfm]')) q('[data-cfm]').onclick = () => { m.fechar(); confirmarContasEmail(''); };
   if (q('[data-cop]')) q('[data-cop]').onclick = async () => { if (await copiarTexto(c.linha_digitavel)) toast('Linha digitável copiada.'); };
