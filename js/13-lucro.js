@@ -1,4 +1,4 @@
-/* ---------- LUCRO POR PEDIDO (D223–D228): aba em "Resultado e contas", só para o Diretor ---------- */
+/* ---------- LUCRO POR PEDIDO (D223–D228): aba em "Resultado", só para o Diretor ---------- */
 // o banco calcula na hora e só responde ao Diretor; aqui só mostra
 const ehDiretor = () => !!(S.usuario && S.usuario.perfil === 'diretor');
 
@@ -41,7 +41,6 @@ async function lucroPedidos(el, chips) {
         <p class="small muted" style="margin:6px 0 0">DAS de 14% é prévia até o contador confirmar. Abaixo do lucro mínimo, a % fica âmbar.</p>
         ${r.historico.length ? `<div style="margin-top:12px"><b class="small">Alterações</b>${r.historico.map(h =>
           `<div class="small muted">${dataHora(h.em)} · ${esc(h.usuario || '')} · ${esc(NOME_PAR[h.chave] || h.chave)}: ${esc(String(h.antes ?? '—').replace('.', ','))}% → ${esc(String(h.depois).replace('.', ','))}%</div>`).join('')}</div>` : ''}`, false)}</div>
-      ${blocoExp('lucro-como', 'Como funciona', `<p class="small muted" style="margin:0">Lucro estimado = venda − custo do fornecedor − comissão − designer − taxa da Cielo − DAS estimado. Despesas fixas (aluguel, salários) não entram. Cada material recebe a sua parte do desconto; o frete fica só no pedido. Até o pagamento, a comissão usa a % do vendedor, o designer usa o valor do tipo de arte e o cartão usa a taxa Visa/Master à vista. Material sem custo mostra "Sem custo ainda".</p>`, false)}
     </div>`;
   $('#lucro-mes').onchange = e => { if (e.target.value) { f.mesLucro = e.target.value; zerarLista('lucro'); recarregar(); } };
   ligarMais(el, 'lucro', recarregar);
@@ -87,7 +86,7 @@ async function modalProlabore(mes) {
           <button class="btn prim" id="pl-salvar" style="margin-bottom:6px;flex:0 0 auto">Salvar</button></div>
         <p class="small muted" style="margin:0 0 8px">Vale deste mês em diante. Os meses anteriores não mudam.</p>
         ${r.historico.map(h => `<div class="small muted">${dataHora(h.em)} · ${esc(h.usuario || 'valor inicial')} · desde ${esc(h.mes)}: ${brl(h.valor)}</div>`).join('')}`, false) : ''}
-      ${blocoExp('pl-como', 'Como funciona', `<p class="small muted" style="margin:0">Toda saída do Inter classificada em conta do plano com o selo "Pró-labore" abate o saldo sozinha. Conta pessoal marcada como paga fora do extrato também abate. Dinheiro devolvido volta para o saldo. O saldo recomeça todo mês: a sobra e o excesso não passam para o mês seguinte. Para marcar uma conta do plano como pessoal, abra Resultado e contas › Plano de contas.</p>`, false, 'leve')}
+      ${blocoExp('pl-como', 'Como funciona', `<p class="small muted" style="margin:0">Toda saída do Inter classificada em conta do plano com o selo "Pró-labore" abate o saldo sozinha. Conta pessoal marcada como paga fora do extrato também abate. Dinheiro devolvido volta para o saldo. O saldo recomeça todo mês: a sobra e o excesso não passam para o mês seguinte. Para marcar uma conta do plano como pessoal, abra Resultado › Configurar.</p>`, false, 'leve')}
     </div>`,
     rodape: '<button class="btn" data-v>Fechar</button>' });
   m.el.querySelector('[data-v]').onclick = m.fechar;

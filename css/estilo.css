@@ -572,3 +572,11 @@ body.com-tarefas .barra-acao{margin-right:58px}
 .cb-inter{background:var(--grafite)} .cb-receber{background:var(--azul)} .cb-lucro{background:var(--verde)}
 .cb-falta{background:repeating-linear-gradient(45deg,var(--vermelho) 0 5px,var(--vermelho-bg) 5px 9px)}
 @media (max-width:600px){.cobertura-inter{text-align:left}}
+/* Conciliação: classificar na linha; Fluxo de caixa por dia */
+.btn.cl-conta{padding-left:0;text-align:left;white-space:normal;margin-right:6px}
+.cl-falta{border-color:var(--ambar);color:var(--ambar);background:var(--ambar-bg)}
+.cl-linha{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cl-linha .campo{margin:0;min-width:170px;max-width:230px}
+.cl-linha .btn.link{padding-left:4px;padding-right:4px}
+.fc-dia{margin-bottom:14px}
+.fc-dia-cab{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--linha)}

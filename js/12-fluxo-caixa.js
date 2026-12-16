@@ -15,53 +15,48 @@ function linhaItemFluxo(i, comData) {
     <td class="dir">${i.valor === null ? '<span class="small muted">valor só para o Diretor</span>' : valorFluxo(i.valor, lado)}</td></tr>`;
 }
 
+const diaMais = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); };
+const fimDoMes = iso => { const [a, m] = iso.split('-').map(Number); return `${iso.slice(0, 7)}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`; };
 async function fluxoCaixa(el, chips) {
-  const [r, cr] = await Promise.all([api('fluxo_caixa', { dias: 60 }), api('contas_receber', { aba: 'abertas', limite: 100 })]);
-  const t = r.totais || {};
-  const negativo = Number(t.menor_saldo) < 0;
-  const semanas = (r.semanas || []).map((s, i) => {
-    const dias = (r.dias || []).filter(d => d.data >= s.ini && d.data <= s.fim);
-    const resumo = `<span style="display:inline-flex;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;width:calc(100% - 28px);vertical-align:middle">
-      <span>${esc(data(dias[0]?.data || s.ini).slice(0, 5))} a ${esc(data(s.fim).slice(0, 5))}</span>
-      <span class="small">${valorFluxo(s.entradas, 'entrada')} &nbsp; ${valorFluxo(s.saidas, 'saida')} &nbsp; saldo ${valorRes(s.saldo_fim)}</span></span>`;
-    const comItens = dias.filter(d => d.itens.length);
-    const corpo = !comItens.length ? '<div class="small muted">Nada previsto nesta semana.</div>' : comItens.map(d => `
-      <div style="margin:0 0 10px">
-        <div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--linha)">
-          <b>${esc(diaCurto(d.data))}</b><span class="small">saldo ${valorRes(d.saldo)}</span></div>
-        <table><tbody>${d.itens.map(i => linhaItemFluxo(i, false)).join('')}</tbody></table>
-      </div>`).join('');
-    return blocoExp('fc-sem-' + s.ini, resumo, corpo, i === 0);
-  }).join('');
-
-  const bloco = (chave, titulo, b, nota) => !Number(b.qtd) ? '' : blocoExp(chave,
-    `<span style="display:inline-flex;justify-content:space-between;gap:12px;width:calc(100% - 28px);vertical-align:middle"><span>${esc(titulo)} · ${esc(b.qtd)}</span><span class="num">${brl(b.valor)}</span></span>`,
-    `<p class="small muted" style="margin:0 0 8px">${esc(nota)}</p><div class="tabela-wrap"><table><thead><tr><th>Vencimento</th><th>O quê</th><th class="dir">Valor</th></tr></thead>
-      <tbody>${b.itens.map(i => linhaItemFluxo({ ...i, lado: 'entrada' }, true)).join('')}</tbody></table></div>`, false);
-
-  const fo = r.fornecedores || {};
+  // previsão: começa hoje e vai no máximo 120 dias à frente
+  const g = S.cache.filtroFluxo || (S.cache.filtroFluxo = { de: '', ate: '' }), h = hoje(), max = diaMais(h, 119);
+  const de = g.de > max ? max : g.de > h ? g.de : h, ate0 = g.ate || fimDoMes(h), ate = ate0 < de ? de : ate0 > max ? max : ate0;
+  const dias = Math.round((new Date(ate + 'T12:00:00') - new Date(h + 'T12:00:00')) / 864e5) + 1;
+  const [r, cr] = await Promise.all([api('fluxo_caixa', { dias }), api('contas_receber', { aba: 'abertas', limite: 100 })]);
+  const lista = (r.dias || []).filter(d => d.data >= de && d.data <= ate), soma = k => lista.reduce((s, d) => s + Number(d[k]), 0);
+  const ultimo = lista[lista.length - 1], fo = r.fornecedores || {};
+  const atalhos = [['Este mês', ''], ['30 dias', diaMais(h, 29)], ['60 dias', diaMais(h, 59)]];
+  const blocosDia = lista.filter(d => d.itens.length).map(d => `
+    <div class="fc-dia"><div class="fc-dia-cab"><b>${esc(diaCurto(d.data))}</b><span class="small muted">saldo ${valorRes(d.saldo)}</span></div>
+      <table><tbody>${d.itens.map(i => linhaItemFluxo(i, false)).join('')}</tbody></table></div>`);
+  const bloco = (chave, titulo, b) => !Number(b.qtd) ? '' : blocoExp(chave,
+    `<span style="display:inline-flex;justify-content:space-between;gap:12px;width:calc(100% - 28px);vertical-align:middle"><span>${esc(titulo)} <span class="small muted">· ${esc(b.qtd)}, fora do saldo</span></span><span class="num">${brl(b.valor)}</span></span>`,
+    `<div class="tabela-wrap"><table><tbody>${b.itens.map(i => linhaItemFluxo({ ...i, lado: 'entrada' }, true)).join('')}</tbody></table></div>`, false);
   el.innerHTML = `
     <div class="painel filtros">${chips}
-      ${r.sem_saldo
-        ? '<div class="alerta" style="margin-bottom:12px">O saldo do Inter ainda não foi lido. O fluxo começa em R$ 0,00 até a próxima leitura do extrato.</div>'
-        : `<p class="small muted" style="margin:0 0 10px">Saldo no Inter lido em ${esc(dataHora(r.saldo_lido_em))}.</p>`}
+      <div class="linha-form" style="align-items:flex-end;margin-bottom:14px">
+        <label class="campo" style="max-width:170px">De<input type="date" id="fc-de" min="${h}" max="${max}" value="${esc(de)}"></label>
+        <label class="campo" style="max-width:170px">Até<input type="date" id="fc-ate" min="${h}" max="${max}" value="${esc(ate)}"></label>
+        <div class="chips" style="margin-bottom:9px">${atalhos.map(([n, b], i) => `<button class="chip ${de === h && ate === (b || fimDoMes(h)) ? 'ativo' : ''}" data-fc="${i}">${n}</button>`).join('')}</div></div>
+      ${r.sem_saldo ? '<div class="alerta" style="margin-bottom:12px">O saldo do Inter ainda não foi lido.</div>' : ''}
       <div class="grade g4" style="margin-bottom:14px">
         <div class="cartao-num"><span class="n num">${valorRes(r.saldo_inicial)}</span><span class="muted small">Saldo hoje no Inter</span></div>
-        <div class="cartao-num"><span class="n num">${brl(t.entradas)}</span><span class="muted small">Entra em ${esc(r.dias_qtd)} dias</span></div>
-        <div class="cartao-num"><span class="n num">${brl(t.saidas)}</span><span class="muted small">Sai em ${esc(r.dias_qtd)} dias</span></div>
-        <div class="cartao-num"><span class="n num">${valorRes(t.saldo_final)}</span><span class="muted small">Saldo em ${esc(data(r.ate).slice(0, 5))}${negativo ? ` · menor ${valorRes(t.menor_saldo)} em ${esc(data(t.menor_dia).slice(0, 5))}` : ''}</span></div>
+        <div class="cartao-num"><span class="n num">${brl(soma('entradas'))}</span><span class="muted small">Entra</span></div>
+        <div class="cartao-num"><span class="n num">${brl(soma('saidas'))}</span><span class="muted small">Sai</span></div>
+        <div class="cartao-num"><span class="n num">${valorRes(ultimo ? ultimo.saldo : r.saldo_inicial)}</span><span class="muted small">Saldo em ${esc(data(ate).slice(0, 5))}</span></div>
       </div>
-      ${fo.previa ? '<div class="alerta" style="margin-bottom:12px">A dívida com os fornecedores é uma prévia: falta escolher a data de início e lançar o saldo inicial de cada um na aba Fornecedores.</div>' : ''}
-      <div class="lista-exp" style="margin-bottom:12px">
-        ${bloco('fc-atrasado', 'Atrasado (fora do saldo)', r.atrasado || {}, 'Parcelas e contas a receber vencidas e não pagas. Não entram no saldo; ficam aqui até serem pagas.')}
-        ${bloco('fc-semdata', 'Sem data (fora do saldo)', r.sem_data || {}, 'Parcelas sem vencimento (ex.: "a combinar"). Não entram no saldo.')}
+      ${fo.previa ? '<div class="alerta" style="margin-bottom:12px">Falta lançar o saldo inicial dos fornecedores, em Contas a pagar › Fornecedores.</div>' : ''}
+      ${blocosDia.length ? listaComMais('fc-mais', blocosDia, 15, 'dias') : '<div class="vazio">Nada previsto neste período.</div>'}
+      <div class="lista-exp" style="margin-top:12px">
+        ${bloco('fc-atrasado', 'A receber atrasado', r.atrasado || {})}
+        ${bloco('fc-semdata', 'A receber sem data', r.sem_data || {})}
+        ${blocoExp('fc-avulsas', `Contas a receber avulsas${cr.total ? ` <span class="small muted">· ${esc(cr.total)}</span>` : ''}`, blocoContasReceber(cr), false)}
       </div>
-      <h3 style="margin:6px 0 8px">Semana a semana</h3>
-      <div class="lista-exp">${semanas}</div>
-      <h3 style="margin:18px 0 8px">Contas a receber avulsas</h3>
-      ${blocoContasReceber(cr)}
-      ${blocoExp('fc-como', 'Como funciona', `<p class="small muted" style="margin:0">O fluxo começa no <b>saldo do Inter</b> (lido junto com o extrato) e soma, dia a dia, o que vai entrar e sair nos próximos ${esc(r.dias_qtd)} dias. <b>Entra:</b> as parcelas em aberto dos pedidos e os boletos, no vencimento; o cartão, no dia do repasse da Cielo (já sem a taxa prevista); as contas a receber avulsas. <b>Sai:</b> as contas a pagar em aberto, previstas e "A confirmar", no vencimento; a conta vencida e não paga entra hoje; o que se deve aos fornecedores e o custo dos itens vendidos que ainda não foram para produção também entram hoje; o pró-labore entra no fim do mês, e as contas pessoais já estão dentro dele. <b>DAS projetado:</b> % das vendas recebidas no mês anterior, no dia 20, até o DAS real ser lançado na conta 57. <b>Projeção:</b> as contas "todo mês" e as parcelas que faltam, com o último valor; o salário pela ficha; a comissão e o designer dos próximos períodos pela média dos últimos 3 pagos. Vendas que ainda não aconteceram <b>não entram</b>, por isso o saldo costuma ficar negativo: isso é normal. Parcela atrasada ou sem data fica nos blocos de cima, fora do saldo.</p>`, false, 'leve')}
     </div>`;
+  const mudar = (a, b) => { g.de = a; g.ate = b; recarregar(); };
+  $('#fc-de', el).onchange = e => mudar(e.target.value, ate);
+  $('#fc-ate', el).onchange = e => mudar(de === h ? '' : de, e.target.value);
+  $$('[data-fc]', el).forEach(b => b.onclick = () => mudar('', atalhos[b.dataset.fc][1]));
   ligarContasReceber(el, cr);
 }
 
@@ -233,6 +228,6 @@ function blocoCobertura(c) {
         <tr><td><b>${falta ? 'Falta cobrir' : 'Lucro do mês'}</b></td><td class="dir num" style="color:var(${cor})"><b>${brl(Math.abs(cob))}</b></td></tr>
       </tbody></table>
       ${avisos.map(a => `<p class="small" style="margin:6px 0 0;color:var(--ambar)">${a}</p>`).join('')}
-      <p class="small muted" style="margin:8px 0 0">Na virada do mês a conta recomeça com as contas do mês novo. O que sobrou no Inter já cobre parte delas. <a href="#/resultado" onclick="abrirFluxoCaixa()">Ver dia a dia no Fluxo de caixa</a></p>`, false, 'leve')}
+      <p class="small" style="margin:8px 0 0"><a href="#/resultado" onclick="abrirFluxoCaixa()">Ver a lista de contas</a></p>`, false, 'leve')}
   </div>`;
 }

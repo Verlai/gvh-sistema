@@ -327,7 +327,7 @@ function itensMenu() {
   if (pode('ve_cobranca')) m.push(['#/cobranca', 'Cobrança']);   // todos que veem o financeiro, menos o Balcão (dono, 02/12)
   if (pode('edita_financeiro')) m.push(['#/conciliacao', 'Conciliação']);
   if (pode('edita_financeiro')) m.push(['#/contas-pagar', 'Contas a pagar']);
-  if (pode('edita_financeiro')) m.push(['#/resultado', 'Resultado e contas']);
+  if (pode('edita_financeiro')) m.push(['#/resultado', 'Resultado']);
   if (S.usuario.perfil === 'diretor') m.push(['#/vendas', 'Vendas por mês']);   // só o Diretor (Ajustes das telas Parte 3)
   if (pode('ve_todas_comissoes') || pode('cria_pedidos')) m.push(['#/comissoes', 'Comissões']);
   m.push(['Cadastros']);
@@ -772,7 +772,7 @@ function modalLucro(l) {
       ${lin('DAS estimado', l.das, true, l.das_pct !== undefined ? pctTxt(l.das_pct) : '')}
       <tr><td><b>Lucro estimado</b></td><td class="dir num"><b class="${Number(l.lucro) < 0 ? 'lucro-menos' : 'lucro-mais'}">${brl(l.lucro)}</b>${l.pct !== null && l.pct !== undefined ? ` (${pctTxt(l.pct)})` : ''}</td></tr>
     </tbody></table>
-    <p class="small muted" style="margin:12px 0 0">Estimativa só para o Diretor, calculada na hora. Não entram despesas fixas. Comissão, designer e Cielo são previstos até o pagamento. DAS e lucro mínimo (${pctTxt(l.minimo_pct)}) ficam em Resultado e contas › Lucro por pedido.</p>` });
+    <p class="small muted" style="margin:12px 0 0">Estimativa só para o Diretor, calculada na hora. Não entram despesas fixas. Comissão, designer e Cielo são previstos até o pagamento. DAS e lucro mínimo (${pctTxt(l.minimo_pct)}) ficam em Resultado › Lucro por pedido.</p>` });
 }
 // captura: o clique em "ver cálculo" não abre nem fecha a linha onde ele está
 document.addEventListener('click', e => {

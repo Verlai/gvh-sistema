@@ -167,11 +167,16 @@ rota('contas-pagar', async (_p, el) => {
   definirTopoEm(el, 'Contas a pagar', `<button class="btn" onclick="recarregar()">Atualizar</button><button class="btn" id="cp-ler-email" title="Lê agora os e-mails com o marcador &quot;Contas a pagar&quot; da diretoria@">Ler e-mails agora</button><button class="btn prim" id="cp-nova">Nova conta</button>`);
   // filtros combinados (todos valem juntos): busca, período, conta do plano (ou "sem conta") e grupo do plano
   const f = S.cache.filtroCP || (S.cache.filtroCP = { aba: 'abertas', busca: '', de: '', ate: '', conta_id: '', grupo: '' });
+  const abas = [['abertas', 'Em aberto'], ['pagas', 'Pagas'], ['canceladas', 'Canceladas'], ['fornecedores', 'Fornecedores']];
+  const chips = `<div class="chips" style="margin-bottom:12px">${abas.map(([k, n]) => `<button class="chip ${f.aba === k ? 'ativo' : ''}" data-aba-cp="${k}">${n}</button>`).join('')}</div>`;
+  const ligarAbas = () => $$('[data-aba-cp]', el).forEach(b => b.onclick = () => { f.aba = b.dataset.abaCp; f.de = ''; f.ate = ''; zerarLista('cp'); recarregar(); });
+  if (f.aba === 'fornecedores') {   // saldo de cada fornecedor (D320; a tela fica no 10-contas.js)
+    definirTopoEm(el, 'Contas a pagar', '<button class="btn" onclick="recarregar()">Atualizar</button>');
+    S.plano = await api('plano_contas'); await fornecedoresSaldo(el, chips); ligarAbas(); return;
+  }
   const [r, plano] = await Promise.all([api('contas_pagar', { ...f, limite: limLista('cp') }), api('plano_contas')]);
   S.plano = plano;
   const contas = r.contas; S.cpContas = Object.fromEntries(contas.map(c => [c.id, c]));
-  const abas = [['abertas', 'Em aberto'], ['pagas', 'Pagas'], ['canceladas', 'Canceladas']];
-  const chips = `<div class="chips" style="margin-bottom:12px">${abas.map(([k, n]) => `<button class="chip ${f.aba === k ? 'ativo' : ''}" data-aba-cp="${k}">${n}</button>`).join('')}</div>`;
   const listaFiltroConta = [{ id: 'sem', rot: 'Sem conta do plano', grupo: '' }, ...listaContasBusca('saida', false, f.conta_id)];
   const rotData = { abertas: 'Vencimento', pagas: 'Pago em', canceladas: 'Cancelada em' }[f.aba];
   const de = f.de || (f.aba !== 'abertas' ? r.de || '' : ''), ate = f.ate || (f.aba !== 'abertas' ? r.ate || '' : '');
@@ -229,7 +234,7 @@ rota('contas-pagar', async (_p, el) => {
     <div class="painel filtros">${chips}${corpo}
       ${rodapeLista('cp', contas.length, r.total, 'conta(s)')}
       ${blocoExp('cp-como', 'Como funciona', `<p class="small muted" style="margin:0">Cole a linha digitável do boleto: o sistema confere os números e preenche o valor e o vencimento.
-        Quando o pagamento aparece no extrato do Inter com o mesmo código de barras, a conta vira <b>paga</b> sozinha e a saída já entra na conta do plano escolhida (não vai para "Classificar").
+        Quando o pagamento aparece no extrato do Inter com o mesmo código de barras, a conta vira <b>paga</b> sozinha e a saída já entra na conta do plano escolhida (não fica sem classificação).
         Conta paga por Pix, transferência ou débito automático também vira paga sozinha quando o extrato traz uma saída para o <b>mesmo CPF/CNPJ</b> de quem recebe, com o <b>mesmo valor</b> e até 5 dias do vencimento (por isso vale preencher o CPF/CNPJ).
         Conta cujo valor ainda não se sabe (luz, água…) entra como <b>prevista</b>, com o valor aproximado; quando o valor certo chega, é só lançar: ele entra no lugar da prevista do mesmo beneficiário (até 20 dias de diferença no vencimento).
         Em "Repetição": "Todo mês, sem fim" faz nascer a conta do mês seguinte ao pagar; "Parcelado" (ex.: parcela 3 de 10) faz nascer a próxima parcela até a última. Conta paga de outro jeito ou <b>aos poucos</b>: use "Marcar pagamento" e marque uma ou mais saídas do extrato. Enquanto a soma não chega ao valor, a conta fica em aberto só com o que falta.
@@ -250,7 +255,7 @@ rota('contas-pagar', async (_p, el) => {
   $('#cp-ler-email').onclick = e => lerEmailsContas(e.target);
   $$('[data-cp-confirmar]').forEach(b => b.onclick = () => confirmarContasEmail(''));
   // o período é de cada aba (vencimento, pagamento ou cancelamento): trocar de aba limpa só o período
-  $$('[data-aba-cp]').forEach(b => b.onclick = () => { f.aba = b.dataset.abaCp; f.de = ''; f.ate = ''; zerarLista('cp'); recarregar(); });
+  ligarAbas();
   ligarMais(el, 'cp', recarregar);
   const filtrar = () => { zerarLista('cp'); recarregar(); };
   let t; $('#cp-busca').oninput = e => { f.busca = e.target.value; clearTimeout(t); t = setTimeout(filtrar, 450); };
@@ -327,7 +332,7 @@ function verContaPagar(id) {
       ${linha('Chave Pix', c.chave_pix ? `<span style="word-break:break-all">${esc(c.chave_pix)}</span>${c.chave_de_quem_recebe ? ' <span class="small muted">(de "Quem recebe")</span>' : ''} <button class="btn link peq" data-chave>Copiar</button>`
         : c.forma === 'pix' ? '<span class="small muted">sem chave: preencha em "Quem recebe"</span>' : '')}
       ${linha('Descrição', esc(c.descricao || ''))}
-      ${linha('Conta do plano', c.conta_id ? esc(nomeConta(c.conta_id)) + (c.centro_id ? ` · ${esc(nomeCentro(c.centro_id))}` : '') : '<span class="muted">sem conta (a saída vai para "Classificar")</span>')}
+      ${linha('Conta do plano', c.conta_id ? esc(nomeConta(c.conta_id)) + (c.centro_id ? ` · ${esc(nomeCentro(c.centro_id))}` : '') : '<span class="muted">sem conta (a saída fica sem classificação)</span>')}
       ${linha('Linha digitável', c.linha_digitavel ? `<span class="num" style="word-break:break-all">${esc(fmtLinha(c.linha_digitavel))}</span>` : '')}
       ${linha('Boleto', linkBoleto(c) ? `<a href="${esc(linkBoleto(c))}" target="_blank" rel="noopener">${esc(c.arquivo_nome || 'Abrir no Drive')}</a>` : '')}
       ${linha('Senha do PDF', c.tem_senha ? '<span id="cp-senha-v">••••••</span> <button class="btn link peq" data-senha-ver>Ver</button> <button class="btn link peq" data-senha-cop>Copiar</button>' : '')}

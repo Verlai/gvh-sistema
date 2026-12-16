@@ -5,9 +5,12 @@ rota('financeiro', async (filtroInicial, el) => {
   const f = S.cache.filtroFin || (S.cache.filtroFin = { filtro: 'abertos', busca: '', de: '', ate: '' });
   if (filtroInicial && !vistaDoEl(el).filtroAplicado) { f.filtro = filtroInicial; vistaDoEl(el).filtroAplicado = true; }
   const abas = [['hoje','Vencem hoje'],['atrasados','Atrasadas'],['abertos','Em aberto'],['pagos','Pagas'],['todos','Todas']];
-  const r = await api('listar_recebimentos', { ...f, limite: limLista('receber') });
+  const edita = pode('edita_financeiro');
+  const [r, conf] = await Promise.all([api('listar_recebimentos', { ...f, limite: limLista('receber') }),
+    edita ? api('listar_conciliacao', { filtro: 'pendentes', limite: 50 }) : null]);
   const rs = r.resumo;
   el.innerHTML = `
+    ${conf && conf.recebimentos.length ? blocoAConferir(conf) : ''}
     <div class="grade g4">
       <div class="cartao-num"><span class="n num">${brl(rs.vence_hoje)}</span><span class="muted small">Vence hoje</span></div>
       <div class="cartao-num ${Number(rs.atrasado) ? 'alerta-num' : ''}"><span class="n num">${brl(rs.atrasado)}</span><span class="muted small">Em atraso</span></div>
@@ -24,8 +27,15 @@ rota('financeiro', async (filtroInicial, el) => {
       <p class="small muted" style="margin:0 0 10px">Parcelas pagas são filtradas pela data do pagamento; as demais, pelo vencimento.</p>
       ${tabelaParcelas(r.recebimentos, true)}
       ${rodapeLista('receber', r.recebimentos.length, r.total, 'parcela(s)', `Total filtrado: ${brl(r.valor_total)}`)}
-    </div>`;
+    </div>
+    ${edita ? `<div class="painel filtros" style="margin-top:16px">${blocoExp('fin-creditos', 'Créditos de clientes', '<div id="fin-creditos"></div>', false)}</div>` : ''}`;
   ligarMais(el, 'receber', recarregar);
+  if (conf && conf.recebimentos.length) ligarAConferir(el);
+  const cx = $('#fin-creditos', el);
+  if (cx) {
+    const det = cx.closest('details'), abrir = () => creditosClientes(cx);
+    if (det.open) await abrir(); else det.addEventListener('toggle', () => { if (det.open && !cx.innerHTML) abrir(); });
+  }
   const filtrar = () => { zerarLista('receber'); recarregar(); };
   $$('[data-f]').forEach(b => b.onclick = () => { f.filtro = b.dataset.f; filtrar(); });
   let t; $('#fin-busca').oninput = e => { f.busca = e.target.value; clearTimeout(t); t = setTimeout(filtrar, 450); };
@@ -33,63 +43,27 @@ rota('financeiro', async (filtroInicial, el) => {
   $('#fin-ate').onchange = e => { f.ate = e.target.value; filtrar(); };
 });
 
-/* ---------- CONCILIAÇÃO (Financeiro confere o que foi marcado como pago) ---------- */
-rota('conciliacao', async (_p, el) => {
-  if (!pode('edita_financeiro')) throw new Error('Seu perfil não faz a conciliação.');
-  definirTopoEm(el, 'Conciliação de pagamentos', `<button class="btn" onclick="recarregar()">Atualizar</button>`);
-  const f = S.cache.filtroConc || (S.cache.filtroConc = { filtro: 'pendentes' });
-  const outraAba = ['extrato', 'creditos'].includes(f.filtro);
-  const r = await api('listar_conciliacao', outraAba ? { filtro: 'pendentes', limite: 1 } : { ...f, limite: limLista('conc') });
-  const lista = r.recebimentos; lista.forEach(x => S.parcelas[x.id] = x);
-  const pend = f.filtro === 'pendentes';
-  const abas = [['pendentes', `A conferir (${r.pendentes})`], ['devolvidos', 'Devolvidos · 30 dias'], ['conferidos', 'Conferidos · 30 dias'], ['extrato', 'Extrato do Inter'], ['creditos', 'Créditos de clientes']];
-  const chips = `<div class="chips" style="margin-bottom:12px">${abas.map(([k, n]) => `<button class="chip ${f.filtro === k ? 'ativo' : ''}" data-f="${k}">${n}</button>`).join('')}</div>`;
-  const ligarAbas = () => $$('[data-f]').forEach(b => b.onclick = () => { f.filtro = b.dataset.f; zerarLista('conc'); recarregar(); });
-  if (f.filtro === 'extrato') { await extratoInter(el, chips); ligarAbas(); return; }
-  if (f.filtro === 'creditos') { await creditosClientes(el, chips); ligarAbas(); return; }
-  el.innerHTML = `
-    <div class="painel filtros">
-      ${chips}
-      ${pend ? '<p class="small muted" style="margin:0 0 10px">Pagamentos marcados como pagos pelo vendedor ou no pedido. Confira no extrato/maquininha e confirme; se o dinheiro não entrou, devolva com o motivo (a parcela volta a ficar em aberto e a comissão é estornada).</p>' : ''}
-      ${!lista.length ? `<div class="vazio">${pend ? 'Nada para conferir. Tudo em dia.' : 'Nenhum registro nos últimos 30 dias.'}</div>` : `
-      <div class="tabela-wrap"><table>
-        <thead><tr>${pend ? '<th><input type="checkbox" id="conc-todos" aria-label="Selecionar todos"></th>' : ''}<th>Pedido</th><th>Cliente</th><th>Vendedor</th><th>Parcela</th><th>${pend ? 'Pago em' : 'Data'}</th><th>Forma</th><th class="dir">Valor</th><th>${pend ? 'Marcado por' : 'Situação'}</th>${pend ? '<th></th>' : ''}</tr></thead>
-        <tbody>${lista.map(x => `<tr>
-          ${pend ? `<td><input type="checkbox" class="sel-conc" value="${x.id}"></td>` : ''}
-          <td><a href="#/pedido/${x.pedido_id}"><b>${esc(x.pedido_numero)}</b></a></td>
-          <td>${esc(x.cliente_nome)}</td>
-          <td>${esc(x.vendedor_nome || '—')}</td>
-          <td>${esc(TIPOS_PARC[x.tipo] || x.tipo)}${x.parcela_num ? ` ${x.parcela_num}${x.parcelas_total ? '/' + x.parcelas_total : ''}` : ''}</td>
-          <td class="num">${data(pend ? x.pago_em : (x.conferido_em || '').slice(0, 10))}</td>
-          <td>${esc(FORMAS[x.forma_pagamento] || '—')}${x.tem_comprovante ? `<div><button class="btn link peq" onclick="verComprovante('${x.id}')">Ver comprovante</button></div>` : ''}</td>
-          <td class="dir num">${brl(x.valor)}</td>
-          <td>${pend ? esc(x.baixado_por_nome || '—')
-              : f.filtro === 'devolvidos' ? `${badge('Devolvido', 'b-vermelho')}<div class="small muted">${esc(x.motivo_devolucao || '')} · ${esc(x.conferido_por_nome || '')}</div>`
-              : `${badge('Conferido', 'b-verde')}<div class="small muted">${esc(x.conferido_por_nome || '')}</div>`}</td>
-          ${pend ? `<td class="dir" style="white-space:nowrap"><button class="btn prim peq" data-ok="${x.id}">Confirmar</button> <button class="btn link peq" data-dev="${x.id}">Devolver</button></td>` : ''}
-        </tr>`).join('')}</tbody></table></div>
-      ${pend ? `<div class="barra-acao"><span id="conc-cont">Nenhum selecionado</span>
-        <button class="btn prim" id="conc-ok" disabled>Confirmar selecionados</button>
-        <button class="btn" id="conc-dev" disabled>Devolver selecionados</button></div>` : ''}`}
-      ${rodapeLista('conc', lista.length, r.total, 'pagamento(s)', `Total: ${brl(r.valor_total)}`)}
-    </div>`;
-  ligarMais(el, 'conc', recarregar);
-  ligarAbas();
-  if (!pend || !lista.length) return;
-  const selecionados = () => $$('.sel-conc:checked').map(c => c.value);
-  const atualizar = () => {
-    const ids = selecionados(), soma = ids.reduce((s, id) => s + Number(S.parcelas[id].valor), 0);
-    $('#conc-cont').textContent = ids.length ? `${ids.length} selecionado(s) · ${brl(soma)}` : 'Nenhum selecionado';
-    $('#conc-ok').disabled = $('#conc-dev').disabled = !ids.length;
-  };
-  $$('.sel-conc').forEach(c => c.onchange = atualizar);
-  $('#conc-todos').onchange = e => { $$('.sel-conc').forEach(c => c.checked = e.target.checked); atualizar(); };
-  const confirmarIds = async ids => { const x = await api('conferir_recebimentos', { ids }); toast(`${x.quantidade} pagamento(s) conferido(s).`); recarregar(); };
-  $$('[data-ok]').forEach(b => b.onclick = () => confirmarIds([b.dataset.ok]));
-  $$('[data-dev]').forEach(b => b.onclick = () => devolverPagamentos([b.dataset.dev]));
-  $('#conc-ok').onclick = () => confirmarIds(selecionados());
-  $('#conc-dev').onclick = () => devolverPagamentos(selecionados());
-});
+/* ---------- PAGAMENTOS A CONFERIR (D318): marcados como pagos à mão (dinheiro, maquininha); só aparecem quando há algum ---------- */
+function blocoAConferir(r) {
+  r.recebimentos.forEach(x => S.parcelas[x.id] = x);
+  return `<div class="painel filtros" style="margin-bottom:16px">${blocoExp('fin-conferir', `<b>${esc(r.pendentes)} ${Number(r.pendentes) === 1 ? 'pagamento' : 'pagamentos'} a conferir</b> · <span class="num">${brl(r.valor_total)}</span>`, `
+    <div class="tabela-wrap"><table>
+      <thead><tr><th>Pago em</th><th>Pedido</th><th>Forma</th><th class="dir">Valor</th><th></th></tr></thead>
+      <tbody>${r.recebimentos.map(x => `<tr>
+        <td class="num">${data(x.pago_em)}</td>
+        <td><a href="#/pedido/${esc(x.pedido_id)}"><b>#${esc(x.pedido_numero)}</b></a> · ${esc(x.cliente_nome)}<div class="small muted">marcado por ${esc(x.baixado_por_nome || '—')}</div></td>
+        <td>${esc(FORMAS[x.forma_pagamento] || '—')}${x.tem_comprovante ? `<div><button class="btn link peq" onclick="verComprovante('${esc(x.id)}')">Ver comprovante</button></div>` : ''}</td>
+        <td class="dir num">${brl(x.valor)}</td>
+        <td class="dir" style="white-space:nowrap"><button class="btn prim peq" data-ok="${esc(x.id)}">Confirmar</button> <button class="btn link peq" data-dev="${esc(x.id)}">Devolver</button></td></tr>`).join('')}</tbody></table></div>
+    ${r.total > r.recebimentos.length ? `<p class="small muted" style="margin:8px 0 0">Mostrando ${r.recebimentos.length} de ${esc(r.total)}.</p>` : ''}`, false)}</div>`;
+}
+function ligarAConferir(el) {
+  $$('[data-ok]', el).forEach(b => b.onclick = async () => {
+    let x; try { x = await ocupado(b, () => api('conferir_recebimentos', { ids: [b.dataset.ok] })); } catch { return; }
+    toast(`${x.quantidade} pagamento(s) conferido(s).`); recarregar();
+  });
+  $$('[data-dev]', el).forEach(b => b.onclick = () => devolverPagamentos([b.dataset.dev]));
+}
 function devolverPagamentos(ids) {
   const soma = ids.reduce((s, id) => s + Number(S.parcelas[id]?.valor || 0), 0);
   const m = abrirModal({ titulo: 'Devolver pagamento', corpo: `
@@ -104,54 +78,114 @@ function devolverPagamentos(ids) {
   };
 }
 
-/* ---------- EXTRATO DO INTER (aba da Conciliação; lido pelo fluxo [GVH] Inter) ---------- */
+/* ---------- CONCILIAÇÃO (D317): o extrato do Inter, com a classificação na própria linha ----------
+   O banco decide a conta de cada movimento (fn_mov_partes). Entrada que já pagou pedido mostra o pedido. */
 const TIPOS_MOV = { PIX: 'Pix', TRANSFERENCIA: 'Transferência', BOLETO_COBRANCA: 'Boleto', PAGAMENTO: 'Pagamento', INVESTIMENTO: 'Investimento', ESTORNO: 'Estorno', CAMBIO: 'Câmbio', OUTROS: 'Outros' };
-async function extratoInter(el, chips) {
-  const g = S.cache.filtroExt || (S.cache.filtroExt = { operacao: 'C', busca: '', de: '', ate: '', sem_pedido: false });
-  const r = await api('banco_movimentos', { ...g, operacao: g.sem_pedido ? 'C' : g.operacao, limite: limLista('ext') });
-  const u = r.ultima_leitura;
-  const leitura = !u ? '<span class="muted">O extrato ainda não foi lido.</span>'
-    : u.situacao === 'erro' ? `<span style="color:var(--vermelho)">Última leitura com erro (${esc(dataHora(u.concluida_em || u.criada_em))}): ${esc(u.erro || '')}</span>${r.ultima_ok ? ` · <span class="muted">última leitura certa: ${esc(dataHora(r.ultima_ok))}</span>` : ''}`
-    : u.situacao === 'lendo' ? '<span class="muted">Lendo o extrato agora…</span>'
-    : `<span class="muted">Última leitura: ${esc(dataHora(u.concluida_em))}${u.novos ? ` · ${esc(u.novos)} movimento(s) novo(s)` : ''}</span>`;
-  const ops = [['C', 'Entradas'], ['D', 'Saídas'], ['T', 'Todas']];
-  const mov = r.movimentos;
+const FILTRO_EXT = { operacao: 'T', busca: '', de: '', ate: '', sem_pedido: false, sem_conta: false, conta_id: '' };
+// abre a Conciliação já filtrada (ex.: "Ver" no Resultado)
+function abrirExtrato(filtro) {
+  S.cache.filtroExt = { ...FILTRO_EXT, ...filtro }; zerarLista('ext');
+  const v = VISTAS.get('conciliacao'); if (v) v.sujo = true;
+  location.hash = '#/conciliacao';
+}
+rota('conciliacao', async (_p, el) => {
+  if (!pode('edita_financeiro')) throw new Error('Seu perfil não faz a conciliação.');
+  definirTopoEm(el, 'Conciliação', '<button class="btn" onclick="atualizarExtratoInter(this)">Atualizar extrato</button>');
+  const g = S.cache.filtroExt || (S.cache.filtroExt = { ...FILTRO_EXT });
+  const [r, plano] = await Promise.all([api('banco_movimentos', { ...g, limite: limLista('ext') }), api('plano_contas')]);
+  S.plano = plano;
+  const mov = r.movimentos, u = r.ultima_leitura; S.movClass = Object.fromEntries(mov.map(m => [m.id, m]));
+  const leitura = !u ? 'O extrato ainda não foi lido.'
+    : u.situacao === 'erro' ? `<span style="color:var(--vermelho)">Última leitura com erro (${esc(dataHora(u.concluida_em || u.criada_em))}): ${esc(u.erro || '')}</span>`
+    : u.situacao === 'lendo' ? 'Lendo o extrato agora…' : `Lido em ${esc(dataHora(u.concluida_em))}`;
+  const ativo = g.sem_conta ? 'S' : g.operacao;
+  const ops = [['T', 'Todas'], ['C', 'Entradas'], ['D', 'Saídas'], ['S', 'Sem classificação']];
   el.innerHTML = `
     <div class="painel filtros">
-      ${chips}
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
-        <button class="btn prim" id="ext-ler">Atualizar extrato</button><span class="small">${leitura}</span>
-      </div>
-      <div class="chips" style="margin-bottom:12px">${ops.map(([k, n]) => `<button class="chip ${!g.sem_pedido && g.operacao === k ? 'ativo' : ''}" data-op="${k}">${n}</button>`).join('')}
-        <button class="chip ${g.sem_pedido ? 'ativo' : ''}" data-sp title="Entradas que ainda não foram usadas em nenhum pagamento">Sem pedido</button></div>
-      <div class="linha-form" style="margin-bottom:12px">
-        <label class="campo" style="flex:2">Buscar<input type="search" id="ext-busca" value="${esc(g.busca)}" placeholder="Nome, descrição ou valor (ex.: 150,00)"></label>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <div class="chips">${ops.map(([k, n]) => `<button class="chip ${ativo === k ? 'ativo' : ''}" data-op="${k}">${n}</button>`).join('')}
+          ${g.conta_id ? `<button class="chip ativo" data-tira-conta title="Tirar este filtro">${esc(nomeConta(g.conta_id))} ×</button>` : ''}</div>
+        <span class="small muted">${leitura}</span></div>
+      <div class="linha-form" style="margin-bottom:12px;align-items:flex-end">
+        <label class="campo" style="flex:2">Buscar<input type="search" id="ext-busca" value="${esc(g.busca)}" placeholder="Nome ou valor (ex.: 150,00)"></label>
         <label class="campo">De<input type="date" id="ext-de" value="${esc(g.de)}"></label>
         <label class="campo">Até<input type="date" id="ext-ate" value="${esc(g.ate)}"></label>
+        ${ativo === 'C' ? `<label class="check"><input type="checkbox" id="ext-sp" ${g.sem_pedido ? 'checked' : ''}> Só sem pedido</label>` : ''}
       </div>
-      ${blocoExp('ext-como', 'Como funciona', '<p class="small muted" style="margin:0">O sistema lê o extrato do Inter sozinho de 15 em 15 minutos (das 7h às 20h) e quando alguém clica em "Atualizar extrato" ou "Confirmar pagamento". Sem datas, mostra os últimos 30 dias. O CPF de quem pagou aparece só em parte. Cada movimento é guardado uma vez só. Boleto pago com o número do pedido no "Seu número" dá baixa sozinho; se algo não bate, vira tarefa do financeiro. "Sem pedido" mostra as entradas que ainda não pagaram nenhuma parcela. Devolução de Pix feita no app do Inter: o sistema acha o Pix que entrou (mesmo CPF/CNPJ, até 90 dias), tira o valor do saldo dele e abre uma tarefa para o financeiro conferir o pedido.</p>', false, 'leve')}
-      ${!mov.length ? '<div class="vazio">Nenhum movimento neste filtro.</div>' : `
+      ${!mov.length ? `<div class="vazio">${g.sem_conta ? 'Nada para classificar.' : 'Nenhum movimento neste filtro.'}</div>` : `
       <div class="tabela-wrap"><table>
-        <thead><tr><th>Data</th><th>De / para</th><th>CPF/CNPJ</th><th>Tipo</th><th>Pedido</th><th class="dir">Valor</th></tr></thead>
+        <thead><tr>${g.sem_conta ? '<th style="width:26px"><input type="checkbox" id="cl-todos" aria-label="Selecionar todos"></th>' : ''}<th>Data</th><th>De / para</th><th>Classificação</th><th class="dir">Valor</th></tr></thead>
         <tbody>${mov.map(m => `<tr>
+          ${g.sem_conta ? `<td><input type="checkbox" class="sel-cl" value="${esc(m.id)}" aria-label="Selecionar"></td>` : ''}
           <td class="num">${data(m.data)}</td>
-          <td>${esc(m.nome || m.titulo || '—')}${m.categoria === 'cielo' ? ' ' + badge('Repasse da Cielo', 'b-azul') : m.categoria === 'devolucao' ? ' ' + badge('Devolvido', 'b-cinza') : m.e_devolucao ? ' ' + badge('Devolução ao cliente', 'b-cinza') : ''}
-            <div class="small muted">${esc([m.nome ? m.titulo : '', m.descricao_pix || m.descricao, m.instituicao].filter(Boolean).join(' · '))}</div></td>
-          <td class="num small">${esc(m.documento && m.documento.length === 14 ? fmtDoc(m.documento) : (m.documento || '—'))}</td>
-          <td>${esc(TIPOS_MOV[m.tipo] || m.tipo || '—')}</td>
-          <td>${usoMovimento(m)}</td>
-          <td class="dir num" style="color:var(${m.operacao === 'C' ? '--verde' : '--vermelho'})">${m.operacao === 'D' ? '− ' : ''}${brl(m.valor)}</td>
-        </tr>`).join('')}</tbody></table></div>`}
-      ${rodapeLista('ext', mov.length, r.total, 'movimento(s)', g.operacao === 'T' ? `Entradas − saídas: ${brl(r.saldo_periodo)}` : `Total: ${brl(Math.abs(Number(r.saldo_periodo)))}`)}
+          <td>${esc(m.nome || m.descricao || m.titulo || '—')}<div class="small muted">${esc([TIPOS_MOV[m.tipo] || m.tipo, m.descricao_pix].filter(Boolean).join(' · '))}</div></td>
+          <td>${celulaClassificacao(m)}</td>
+          <td class="dir num" style="white-space:nowrap;color:var(${m.operacao === 'C' ? '--verde' : '--vermelho'})">${m.operacao === 'D' ? '− ' : ''}${brl(m.valor)}</td>
+        </tr>`).join('')}</tbody></table></div>
+      ${g.sem_conta ? `<div class="barra-acao"><span id="cl-cont">Nenhum selecionado</span>
+        <button class="btn" id="cl-sug" disabled>Aceitar sugestões</button>
+        <button class="btn prim" id="cl-ok" disabled>Classificar selecionados</button></div>` : ''}`}
+      ${rodapeLista('ext', mov.length, r.total, 'movimento(s)', ativo === 'C' || ativo === 'D' ? `Total: ${brl(Math.abs(Number(r.saldo_periodo)))}` : `Entradas − saídas: ${brl(r.saldo_periodo)}`)}
     </div>`;
   ligarMais(el, 'ext', recarregar);
   const filtrar = () => { zerarLista('ext'); recarregar(); };
-  $$('[data-op]').forEach(b => b.onclick = () => { g.operacao = b.dataset.op; g.sem_pedido = false; filtrar(); });
-  $('[data-sp]').onclick = () => { g.sem_pedido = !g.sem_pedido; filtrar(); };
-  let t; $('#ext-busca').oninput = e => { g.busca = e.target.value; clearTimeout(t); t = setTimeout(filtrar, 450); };
-  $('#ext-de').onchange = e => { g.de = e.target.value; filtrar(); };
-  $('#ext-ate').onchange = e => { g.ate = e.target.value; filtrar(); };
-  $('#ext-ler').onclick = e => atualizarExtratoInter(e.currentTarget);
+  $$('[data-op]', el).forEach(b => b.onclick = () => { const k = b.dataset.op; g.sem_conta = k === 'S'; g.operacao = k === 'S' ? 'T' : k; g.sem_pedido = false; filtrar(); });
+  const tc = $('[data-tira-conta]', el); if (tc) tc.onclick = () => { g.conta_id = ''; filtrar(); };
+  const sp = $('#ext-sp', el); if (sp) sp.onchange = () => { g.sem_pedido = sp.checked; filtrar(); };
+  let t; $('#ext-busca', el).oninput = e => { g.busca = e.target.value; clearTimeout(t); t = setTimeout(filtrar, 450); };
+  $('#ext-de', el).onchange = e => { g.de = e.target.value; filtrar(); };
+  $('#ext-ate', el).onchange = e => { g.ate = e.target.value; filtrar(); };
+  $$('[data-cl]', el).forEach(b => b.onclick = () => classificarNaLinha(b.closest('td'), S.movClass[b.dataset.cl]));
+  if (g.sem_conta && mov.length) ligarClassificarVarios(el);
+});
+const contaSemNumero = id => nomeConta(id).replace(/^\d+ · /, '');
+function celulaClassificacao(m) {
+  if (m.e_devolucao || (m.usos || []).length) return usoMovimento(m);
+  const dev = Number(m.devolvido) > 0 ? `<div class="small" style="color:var(--vermelho)">devolvido ${brl(m.devolvido)}</div>` : '';
+  if (m.conta_id) return `<button class="btn link peq cl-conta" data-cl="${esc(m.id)}" title="Mudar a classificação">${esc(contaSemNumero(m.conta_id))}</button>${eEstorno(m) ? '<span class="small muted">estorno</span>' : ''}${m.pode_usar && Number(m.saldo) > 0 && m.origem === 'padrao' ? '<span class="small muted">sem pedido</span>' : ''}${dev}`;
+  return `<button class="btn peq cl-falta" data-cl="${esc(m.id)}">${m.sugestao_conta_id ? esc(contaSemNumero(m.sugestao_conta_id)) + '?' : 'Classificar'}</button>${dev}`;
+}
+// classifica sem sair da linha: escolhe a conta, marca "Sempre" (cria a regra do CPF/CNPJ) e salva
+function classificarNaLinha(cel, m) {
+  const natureza = m.operacao === 'C' ? 'entrada' : 'saida', sel = m.conta_id || m.sugestao_conta_id || '', cid = 'cl-l-' + m.id;
+  const lista = listaContasBusca(natureza, natureza === 'entrada', sel);
+  cel.innerHTML = `<div class="cl-linha">${campoContaBusca(cid, sel, lista, '')}
+    ${m.tem_documento ? '<label class="check small" title="Os próximos movimentos deste CPF/CNPJ entram sozinhos nesta conta"><input type="checkbox" data-sempre> Sempre</label>' : ''}
+    <button class="btn prim peq" data-s>Salvar</button><button class="btn link peq" data-mais>Mais opções</button><button class="btn link peq" data-x aria-label="Cancelar">×</button></div>`;
+  const inp = cel.querySelector('input[type=text]');
+  const fechar = () => { cel.innerHTML = celulaClassificacao(m); const b = $('[data-cl]', cel); if (b) b.onclick = () => classificarNaLinha(cel, m); };
+  prepararContaBusca(inp, lista); inp.focus(); inp.select();
+  const salvar = async () => {
+    const conta = valorContaBusca(inp), sempre = !!$('[data-sempre]', cel)?.checked;
+    if (!conta) return toast('Escolha uma conta da lista.', true);
+    // pagamento de fornecedor: pede também o fornecedor, para entrar na conta corrente dele
+    if (/^29 · /.test(nomeConta(conta))) { fechar(); modalClassificar([m.id], conta, sempre); return; }
+    try { await ocupado($('[data-s]', cel), () => api('movimento_classificar', { ids: [m.id], conta_id: conta, regra: sempre })); } catch { return; }
+    toast(sempre ? 'Classificado. Os próximos entram sozinhos.' : 'Classificado.'); recarregar();
+  };
+  $('[data-s]', cel).onclick = salvar;
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); salvar(); } if (e.key === 'Escape') fechar(); };
+  $('[data-x]', cel).onclick = fechar;
+  $('[data-mais]', cel).onclick = () => { const c = valorContaBusca(inp); fechar(); modalClassificar([m.id], c || '', false); };
+}
+function ligarClassificarVarios(el) {
+  const selecionados = () => $$('.sel-cl:checked', el).map(c => c.value);
+  const comSug = ids => ids.filter(id => S.movClass[id].sugestao_conta_id);
+  const atualizar = () => {
+    const ids = selecionados(), soma = ids.reduce((s, id) => s + Number(S.movClass[id].valor), 0);
+    $('#cl-cont', el).textContent = ids.length ? `${ids.length} selecionado(s) · ${brl(soma)}` : 'Nenhum selecionado';
+    $('#cl-ok', el).disabled = !ids.length; $('#cl-sug', el).disabled = !comSug(ids).length;
+  };
+  $$('.sel-cl', el).forEach(c => c.onchange = atualizar);
+  $('#cl-todos', el).onchange = e => { $$('.sel-cl', el).forEach(c => c.checked = e.target.checked); atualizar(); };
+  $('#cl-ok', el).onclick = () => modalClassificar(selecionados());
+  $('#cl-sug', el).onclick = async e => {
+    const ids = comSug(selecionados()), grupos = {}; let n = 0;
+    ids.forEach(id => (grupos[S.movClass[id].sugestao_conta_id] ||= []).push(id));
+    try { await ocupado(e.currentTarget, async () => { for (const [conta_id, lista] of Object.entries(grupos)) n += (await api('movimento_classificar', { ids: lista, conta_id })).alterados; }); }
+    catch { recarregar(); return; }
+    toast(`${n} movimento(s) classificado(s).`); recarregar();
+  };
 }
 // coluna "Pedido" do extrato: onde a entrada foi usada (e quanto sobra); na devolução, o Pix que voltou ao cliente
 function usoMovimento(m) {
@@ -387,17 +421,15 @@ async function usarCredito(id, saldo) {
   const x = await api('usar_credito_cliente', { id }); toast(`Pago com o crédito do cliente: ${brl(x.valor)}.`); recarregar();
 }
 // aba "Créditos de clientes" da Conciliação (só o financeiro)
-async function creditosClientes(el, chips) {
+async function creditosClientes(el) {
   const g = S.cache.filtroCred || (S.cache.filtroCred = { busca: '', todos: false });
   const r = await api('listar_creditos_clientes', { ...g, limite: limLista('cred') });
   el.innerHTML = `
-    <div class="painel filtros">
-      ${chips}
+    <div>
       <div class="linha-form" style="margin-bottom:12px;align-items:flex-end">
         <label class="campo" style="flex:2">Buscar<input type="search" id="cred-busca" value="${esc(g.busca)}" placeholder="Nome do cliente"></label>
         <label class="check" style="white-space:normal"><input type="checkbox" id="cred-todos" ${g.todos ? 'checked' : ''}> Mostrar também quem já usou tudo</label>
       </div>
-      ${blocoExp('cred-como', 'Como funciona', '<p class="small muted" style="margin:0">O crédito nasce quando o cliente paga a mais e quem confirma o pagamento escolhe "Crédito do cliente". Ele é usado em "Outros", ao criar o pedido, ou no botão "Usar crédito" da parcela em aberto (entra pago e conferido). Desfazer ou excluir esse pagamento devolve o valor ao crédito. Se o dinheiro for devolvido ao cliente, ou para corrigir um erro, use "Ajustar o saldo" no histórico do cliente: o motivo fica registrado.</p>', false, 'leve')}
       ${!r.clientes.length ? '<div class="vazio">Nenhum cliente com crédito.</div>' : `
       <div class="tabela-wrap"><table>
         <thead><tr><th>Cliente</th><th>Último movimento</th><th class="dir">Saldo</th><th></th></tr></thead>
@@ -409,11 +441,11 @@ async function creditosClientes(el, chips) {
         </tr>`).join('')}</tbody></table></div>`}
       ${rodapeLista('cred', r.clientes.length, r.total, 'cliente(s)', `Saldo total: ${brl(r.saldo_total)}`)}
     </div>`;
-  ligarMais(el, 'cred', recarregar);
-  const filtrar = () => { zerarLista('cred'); recarregar(); };
-  let t; $('#cred-busca').oninput = e => { g.busca = e.target.value; clearTimeout(t); t = setTimeout(filtrar, 450); };
-  $('#cred-todos').onchange = e => { g.todos = e.target.checked; filtrar(); };
-  $$('[data-cred]').forEach(b => b.onclick = () => historicoCredito(b.dataset.cred, (r.clientes.find(c => c.cliente_id === b.dataset.cred) || {}).nome));
+  ligarMais(el, 'cred', () => creditosClientes(el));
+  const filtrar = () => { zerarLista('cred'); creditosClientes(el); };
+  let t; $('#cred-busca', el).oninput = e => { g.busca = e.target.value; clearTimeout(t); t = setTimeout(filtrar, 450); };
+  $('#cred-todos', el).onchange = e => { g.todos = e.target.checked; filtrar(); };
+  $$('[data-cred]', el).forEach(b => b.onclick = () => historicoCredito(b.dataset.cred, (r.clientes.find(c => c.cliente_id === b.dataset.cred) || {}).nome));
 }
 async function historicoCredito(cliente_id, nome) {
   const r = await api('listar_creditos_clientes', { cliente_id, todos: true, limite: 1 });

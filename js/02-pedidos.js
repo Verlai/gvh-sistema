@@ -59,7 +59,7 @@ function blocoFinanceiroInicio(pd, fin) {
         + linInicio('Com DAS projetado, pró-labore e fornecedores'))}
     </div>
     ${pd.prolabore ? blocoProlabore(pd.prolabore) : ''}
-    ${fin && fin.a_conferir ? `<a class="alerta" href="#/conciliacao" style="display:block;margin-top:12px;text-decoration:none;color:inherit"><b>Conciliação:</b> ${fin.a_conferir} ${fin.a_conferir > 1 ? 'pagamentos marcados como pagos aguardam' : 'pagamento marcado como pago aguarda'} conferência.</a>` : ''}`;
+    ${fin && fin.a_conferir ? `<a class="alerta" href="#/financeiro" style="display:block;margin-top:12px;text-decoration:none;color:inherit"><b>A conferir:</b> ${fin.a_conferir} ${fin.a_conferir > 1 ? 'pagamentos marcados como pagos aguardam' : 'pagamento marcado como pago aguarda'} conferência.</a>` : ''}`;
 }
 
 // Bloco Logística: pedidos por etapa, alertas da produção e números do dia (todos os perfis)
@@ -80,7 +80,7 @@ function blocoLogisticaInicio(r, avisosVenda, alertaLink, primeiro) {
       <div class="cartao-num ${r.parados_3_dias ? 'alerta-num' : ''}"><span class="n num">${r.parados_3_dias}</span><span class="muted small">Pedidos parados há 3 dias ou mais</span></div>
     </div>`;
 }
-function abrirFluxoCaixa() { S.cache.filtroRes = { ...(S.cache.filtroRes || { mes: hoje().slice(0, 7), modo: 'caixa' }), aba: 'fluxo' }; }
+function abrirFluxoCaixa() { S.cache.filtroFluxo = null; abrirResultado('fluxo'); }
 function irPedidos(etapa) { zerarLista('pedidos'); S.cache.filtroPedidos = { ...(S.cache.filtroPedidos || {}), etapa }; const v = VISTAS.get('pedidos'); if (v) v.sujo = true; location.hash = '#/pedidos'; }
 
 /* ---------- LISTA DE PEDIDOS ---------- */
