@@ -180,7 +180,7 @@ rota('conciliacao', async (_p, el) => {
 const contaSemNumero = id => nomeConta(id).replace(/^\d+ · /, '');
 function celulaClassificacao(m) {
   if (m.e_devolucao || (m.usos || []).length) return usoMovimento(m);
-  const dev = Number(m.devolvido) > 0 ? `<div class="small" style="color:var(--vermelho)">devolvido ${brl(m.devolvido)}</div>` : '';
+  const dev = (Number(m.devolvido) > 0 ? `<div class="small" style="color:var(--vermelho)">devolvido ${brl(m.devolvido)}</div>` : '') + seloDespesaFutura(m);
   if (m.partes) {
     const falta = m.partes.some(p => !p.conta_id);
     return `<button class="btn ${falta ? 'peq cl-falta' : 'link peq cl-conta'}" data-div="${esc(m.id)}" title="${esc(m.partes.map(p => `${p.conta_id ? contaSemNumero(p.conta_id) : 'Sem classificação'}: ${brl(p.valor)}`).join(' · '))}">Dividido em ${m.partes.length}</button>${falta ? '<span class="small muted">falta classificar</span>' : ''}${dev}`;
@@ -194,7 +194,7 @@ function classificarNaLinha(cel, m) {
   const lista = listaContasBusca(natureza, natureza === 'entrada', sel);
   cel.innerHTML = `<div class="cl-linha">${campoContaBusca(cid, sel, lista, '')}
     ${m.tem_documento ? '<label class="check small" title="Os próximos movimentos deste CPF/CNPJ entram sozinhos nesta conta"><input type="checkbox" data-sempre> Sempre</label>' : ''}
-    <button class="btn prim peq" data-s>Salvar</button><button class="btn link peq" data-dividir>Dividir</button><button class="btn link peq" data-mais>Mais opções</button><button class="btn link peq" data-x aria-label="Cancelar">×</button></div>`;
+    <button class="btn prim peq" data-s>Salvar</button><button class="btn link peq" data-dividir>Dividir</button>${botaoDespesaFutura(m)}<button class="btn link peq" data-mais>Mais opções</button><button class="btn link peq" data-x aria-label="Cancelar">×</button></div>`;
   const inp = cel.querySelector('input[type=text]');
   const fechar = () => { cel.innerHTML = celulaClassificacao(m); const b = $('[data-cl]', cel); if (b) b.onclick = () => classificarNaLinha(cel, m); };
   prepararContaBusca(inp, lista); inp.focus(); inp.select();

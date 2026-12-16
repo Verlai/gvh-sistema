@@ -223,6 +223,7 @@ function blocoCobertura(c) {
         ${parte('Contas a pagar (com as vencidas e as previstas)', p.contas)}
         ${parte('Pró-labore que falta', p.prolabore)}
         ${parte(`DAS projetado (${esc(String(c.das_pct).replace('.', ','))}% das vendas recebidas no mês anterior)`, p.das)}
+        ${parte('Despesas futuras que restam (sobra do DAS)', p.reserva)}
         ${parte('Dívida com fornecedores', p.fornecedor)}
         ${parte('Custo dos itens que ainda não foram para produção', p.item_custo)}
         <tr><td><b>${falta ? 'Falta cobrir' : 'Lucro do mês'}</b></td><td class="dir num" style="color:var(${cor})"><b>${brl(Math.abs(cob))}</b></td></tr>
@@ -231,3 +232,48 @@ function blocoCobertura(c) {
       <p class="small" style="margin:8px 0 0"><a href="#/resultado" onclick="abrirFluxoCaixa()">Ver a lista de contas</a></p>`, false, 'leve')}
   </div>`;
 }
+
+/* ---------- DESPESAS FUTURAS (D312, D329–D336): a sobra do DAS, para quem edita o financeiro ----------
+   DAS real menor que o projetado: a diferença vira um saldo do mês para amortizar ou adiantar contas, controlado como o pró-labore.
+   O pagamento é marcado na saída do extrato (Conciliação). O banco calcula tudo (fn_despesas_futuras). */
+function blocoDespesasFuturas(p) {
+  const total = Number(p.diferenca), usado = Number(p.usado), resta = Number(p.valor);
+  return `<button type="button" class="prolabore" onclick="modalDespesasFuturas()" title="Ver os pagamentos do mês">
+      <span class="prolabore-topo"><span>Despesas futuras: restam <b class="num">${brl(resta)}</b></span><span class="small muted">usado ${brl(usado)} de ${brl(total)} · ver pagamentos</span></span>
+      <span class="prolabore-barra"><span style="width:${Math.min(100, Math.max(0, Math.round(usado / total * 100)))}%;background:var(--verde)"></span></span>
+    </button>`;
+}
+async function modalDespesasFuturas() {
+  let r; try { r = await api('despesas_futuras'); } catch { return; }
+  const p = r.resumo, passou = Number(p.marcado) - Number(p.diferenca);
+  const m = abrirModal({ titulo: `Despesas futuras · ${mesAnoPL(p.mes)}`, largo: true, corpo: `
+    <div class="grade g3" style="margin-bottom:14px">
+      <div class="cartao-num"><span class="n num">${brl(p.diferenca)}</span><span class="muted small">${p.real === null ? 'DAS ainda não lançado' : `Sobra do DAS · projetado ${brl(p.projetado)}, real ${brl(p.real)}`}</span></div>
+      <div class="cartao-num"><span class="n num">${brl(p.usado)}</span><span class="muted small">Usado</span></div>
+      <div class="cartao-num"><span class="n num">${brl(p.valor)}</span><span class="muted small">Saldo do mês</span></div>
+    </div>
+    ${passou > 0 && Number(p.diferenca) > 0 ? `<p class="small muted" style="margin:0 0 10px">Os pagamentos passam ${brl(passou)} da sobra. Essa parte conta como gasto normal.</p>` : ''}
+    ${r.pagamentos.length ? `<div class="tabela-wrap"><table><thead><tr><th>Pago em</th><th>Quem</th><th>Marcado por</th><th class="dir">Valor</th><th></th></tr></thead><tbody>
+      ${r.pagamentos.map(g => `<tr><td class="num">${data(g.data)}</td><td>${esc(g.quem || '—')}</td><td class="small muted">${esc(g.usuario)}</td><td class="dir num">${brl(g.valor)}</td>
+        <td class="dir"><button type="button" class="btn link peq" data-df-tirar="${esc(g.movimento_id)}">Desmarcar</button></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="vazio">Nenhum pagamento marcado neste mês.</div>'}
+    ${r.historico.length > 1 ? `<div class="lista-exp" style="margin-top:12px">${blocoExp('df-hist', `Mudanças no DAS · ${r.historico.length}`,
+      r.historico.map(h => `<div class="small muted">${dataHora(h.em)} · ${h.real === null ? 'DAS cancelado' : `DAS de ${brl(h.real)}`} · projetado ${brl(h.projetado)}</div>`).join(''), false)}</div>` : ''}`,
+    rodape: `<button class="btn" data-v>Fechar</button>${Number(p.valor) > 0 ? '<button class="btn prim" id="df-marcar">Marcar pagamento</button>' : ''}` });
+  m.el.querySelector('[data-v]').onclick = m.fechar;
+  const mb = $('#df-marcar', m.el);
+  if (mb) mb.onclick = () => { m.fechar(); abrirExtrato({ operacao: 'D', de: hoje().slice(0, 8) + '01' }); toast('Clique na classificação da saída e em "Usar despesas futuras".'); };
+  $$('[data-df-tirar]', m.el).forEach(b => b.onclick = async () => { if (await marcarDespesaFutura(b, b.dataset.dfTirar, false)) m.fechar(); });
+}
+// marca ou desmarca uma saída do extrato como paga com a sobra do DAS
+async function marcarDespesaFutura(btn, id, usar) {
+  let r; try { r = await ocupado(btn, () => api('despesas_futuras_marcar', { movimento_id: id, usar })); } catch { return false; }
+  toast(`${usar ? 'Marcado' : 'Desmarcado'}. Restam ${brl(r.resumo.valor)} de despesas futuras.`); recarregar();
+  return true;
+}
+// no extrato: selo da saída marcada; a dividida não tem edição na linha, então mostra o botão
+function seloDespesaFutura(m) {
+  if (m.sobra_das === 'usada') return `<div>${badge('Despesas futuras', 'b-cinza')}${m.sobra_das_mes ? ` <button type="button" class="btn link peq" onclick="marcarDespesaFutura(this, '${esc(m.id)}', false)">Desmarcar</button>` : ''}</div>`;
+  return m.sobra_das === 'pode' && m.partes ? `<div>${botaoDespesaFutura(m)}</div>` : '';
+}
+const botaoDespesaFutura = m => m.sobra_das === 'pode' ? `<button type="button" class="btn link peq" onclick="marcarDespesaFutura(this, '${esc(m.id)}', true)">Usar despesas futuras</button>` : '';

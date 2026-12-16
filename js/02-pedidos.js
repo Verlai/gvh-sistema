@@ -59,6 +59,7 @@ function blocoFinanceiroInicio(pd, fin) {
         + linInicio('Com DAS projetado, pró-labore e fornecedores'))}
     </div>
     ${pd.prolabore ? blocoProlabore(pd.prolabore) : ''}
+    ${pd.reserva && Number(pd.reserva.diferenca) > 0 ? blocoDespesasFuturas(pd.reserva) : ''}
     ${fin && fin.a_conferir ? `<a class="alerta" href="#/financeiro" style="display:block;margin-top:12px;text-decoration:none;color:inherit"><b>A conferir:</b> ${fin.a_conferir} ${fin.a_conferir > 1 ? 'pagamentos marcados como pagos aguardam' : 'pagamento marcado como pago aguarda'} conferência.</a>` : ''}`;
 }
 
